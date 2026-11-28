@@ -138,6 +138,13 @@ fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
         else -> null
     }
 
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser != null && isLocalTest) {
+            LocalTestSessionStore.setLocalTestActive(context, false)
+            isLocalTest = false
+        }
+    }
+
     if (session == null) {
         AuthScreen(
             onAuthSuccess = {

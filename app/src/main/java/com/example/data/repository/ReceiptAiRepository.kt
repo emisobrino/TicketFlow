@@ -20,7 +20,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONException
 import org.json.JSONObject
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -124,8 +127,7 @@ class ReceiptAiRepository {
             val jsonText = response.text
                 ?: return Result.failure(IllegalStateException("El modelo devolvió una respuesta vacía."))
 
-            val draft = parseReceiptJson(jsonText, todayIso)
-            Result.success(draft)
+            ReceiptJsonParser.parse(jsonText, todayIso)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Receipt analysis timed out", e)
             Result.failure(Exception("El análisis tardó más de 60 segundos. Reintenta con mejor conexión.", e))
@@ -135,63 +137,6 @@ class ReceiptAiRepository {
             Log.e(TAG, "Firebase AI receipt extraction failed", e)
             Result.failure(e)
         }
-    }
-
-    private fun parseReceiptJson(jsonString: String, fallbackDate: String): ExpenseDraftInput {
-        val json = JSONObject(jsonString)
-
-        val merchant = json.optString("merchantName", "").trim().ifBlank { "Comercio detectado" }
-        val rawDate = json.optString("receiptDate", fallbackDate).trim()
-        val receiptDate = if (Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(rawDate)) {
-            rawDate
-        } else {
-            fallbackDate
-        }
-        val currency = json.optString("currency", "USD").trim().uppercase(Locale.US)
-            .replace(Regex("[^A-Z]"), "")
-            .ifBlank { "USD" }
-            .take(6)
-            .let { if (it.length < 3) "USD" else it }
-
-        val total = json.optDouble("totalAmount", 0.0).coerceAtLeast(0.0)
-        val tax = json.optDouble("taxAmount", 0.0).coerceAtLeast(0.0)
-        val rawSubtotal = json.optDouble("subtotalAmount", (total - tax).coerceAtLeast(0.0))
-        val subtotal = if (rawSubtotal <= 0.0 && total > 0.0) (total - tax).coerceAtLeast(0.0) else rawSubtotal.coerceAtLeast(0.0)
-
-        val category = ExpenseCategory.fromRaw(json.optString("category", "OTHER"))
-        val deductible = json.optBoolean("deductible", true)
-
-        val itemsArray = json.optJSONArray("lineItems")
-        val itemsSummary = mutableListOf<String>()
-        if (itemsArray != null) {
-            for (i in 0 until minOf(itemsArray.length(), 25)) {
-                val itemObj = itemsArray.optJSONObject(i) ?: continue
-                val desc = itemObj.optString("description", "").trim()
-                val amount = itemObj.optDouble("amount", 0.0).coerceAtLeast(0.0)
-                if (desc.isNotEmpty()) {
-                    val formattedPrice = String.format(Locale.US, "%.2f", amount)
-                    itemsSummary.add("$desc • $currency $formattedPrice".take(120))
-                }
-            }
-        }
-
-        val confidenceNote = json.optString("confidenceNote", "").trim().ifBlank { null }
-
-        return ExpenseDraftInput(
-            merchantName = merchant.take(120),
-            totalAmount = kotlin.math.round(total * 100.0) / 100.0,
-            taxAmount = kotlin.math.round(tax * 100.0) / 100.0,
-            subtotalAmount = kotlin.math.round(subtotal * 100.0) / 100.0,
-            currency = currency,
-            category = category,
-            receiptDate = receiptDate,
-            projectTag = "",
-            deductible = deductible,
-            notes = "",
-            lineItemsSummary = itemsSummary,
-            source = ExpenseSource.AI_SCAN,
-            confidenceNote = confidenceNote
-        )
     }
 
     private fun decodeScaledBitmap(context: Context, uri: Uri): Bitmap? {
@@ -227,4 +172,84 @@ class ReceiptAiRepository {
             }
         }
     }
+}
+
+internal object ReceiptJsonParser {
+    private const val MAX_AMOUNT = 10_000_000.0
+
+    fun parse(jsonString: String, fallbackDate: String): Result<ExpenseDraftInput> {
+        val json = try {
+            JSONObject(jsonString)
+        } catch (e: JSONException) {
+            return Result.failure(IllegalArgumentException("La respuesta de IA no tuvo un formato JSON válido.", e))
+        }
+
+        val merchant = json.optString("merchantName", "").trim().ifBlank { "Comercio detectado" }
+        val rawDate = json.optString("receiptDate", fallbackDate).trim()
+        val receiptDate = if (ExpenseDataSupport.isValidIsoDate(rawDate)) {
+            rawDate
+        } else {
+            fallbackDate
+        }
+        val currency = json.optString("currency", "USD").trim().uppercase(Locale.US)
+            .replace(Regex("[^A-Z]"), "")
+            .ifBlank { "USD" }
+            .take(6)
+            .let { if (it.length < 3) "USD" else it }
+
+        val total = sanitizeAmount(json.optDouble("totalAmount", 0.0))
+        val tax = sanitizeAmount(json.optDouble("taxAmount", 0.0))
+        val rawSubtotal = sanitizeAmount(json.optDouble("subtotalAmount", (total - tax).coerceAtLeast(0.0)))
+        val subtotal = if (rawSubtotal <= 0.0 && total > 0.0) {
+            (total - tax).coerceAtLeast(0.0)
+        } else {
+            rawSubtotal
+        }
+
+        val category = ExpenseCategory.fromRaw(json.optString("category", "OTHER"))
+        val deductible = json.optBoolean("deductible", true)
+
+        val itemsArray = json.optJSONArray("lineItems")
+        val itemsSummary = mutableListOf<String>()
+        if (itemsArray != null) {
+            for (i in 0 until minOf(itemsArray.length(), 25)) {
+                val itemObj = itemsArray.optJSONObject(i) ?: continue
+                val desc = itemObj.optString("description", "").trim()
+                val amount = sanitizeAmount(itemObj.optDouble("amount", 0.0))
+                if (desc.isNotEmpty()) {
+                    val formattedPrice = String.format(Locale.US, "%.2f", amount)
+                    itemsSummary.add("$desc • $currency $formattedPrice".take(120))
+                }
+            }
+        }
+
+        val confidenceNote = json.optString("confidenceNote", "")
+            .trim()
+            .take(300)
+            .ifBlank { null }
+
+        return Result.success(
+            ExpenseDraftInput(
+                merchantName = merchant.take(120),
+                totalAmount = roundTwo(total),
+                taxAmount = roundTwo(tax),
+                subtotalAmount = roundTwo(subtotal),
+                currency = currency,
+                category = category,
+                receiptDate = receiptDate,
+                projectTag = "",
+                deductible = deductible,
+                notes = "",
+                lineItemsSummary = itemsSummary,
+                source = ExpenseSource.AI_SCAN,
+                confidenceNote = confidenceNote
+            )
+        )
+    }
+
+    private fun sanitizeAmount(raw: Double): Double =
+        if (raw.isFinite()) raw.coerceIn(0.0, MAX_AMOUNT) else 0.0
+
+    private fun roundTwo(value: Double): Double =
+        BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
 }

@@ -1,0 +1,98 @@
+package com.example.data.repository
+
+import com.example.data.model.ExpenseCategory
+import com.example.data.model.ExpenseSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ReceiptJsonParserTest {
+
+    @Test
+    fun `UT-06 parses valid AI JSON payload into normalized ExpenseDraftInput`() {
+        val json = """
+            {
+              "merchantName": "Ferreteria El Tornillo",
+              "receiptDate": "2026-11-28",
+              "currency": "mxn",
+              "subtotalAmount": 100.00,
+              "taxAmount": 16.00,
+              "totalAmount": 116.00,
+              "category": "TOOLS",
+              "deductible": true,
+              "lineItems": [
+                {"description": "Taladro percutor", "amount": 100.0}
+              ],
+              "confidenceNote": "Lectura clara del comprobante."
+            }
+        """.trimIndent()
+
+        val result = ReceiptJsonParser.parse(json, fallbackDate = "2026-11-27")
+        assertTrue(result.isSuccess)
+        val draft = result.getOrThrow()
+        assertEquals("Ferreteria El Tornillo", draft.merchantName)
+        assertEquals("2026-11-28", draft.receiptDate)
+        assertEquals("MXN", draft.currency)
+        assertEquals(116.00, draft.totalAmount, 0.001)
+        assertEquals(16.00, draft.taxAmount, 0.001)
+        assertEquals(100.00, draft.subtotalAmount, 0.001)
+        assertEquals(ExpenseCategory.TOOLS, draft.category)
+        assertTrue(draft.deductible)
+        assertEquals(ExpenseSource.AI_SCAN, draft.source)
+        assertEquals(listOf("Taladro percutor • MXN 100.00"), draft.lineItemsSummary)
+        assertEquals("Lectura clara del comprobante.", draft.confidenceNote)
+    }
+
+    @Test
+    fun `UT-06 defensive fallbacks handle malformed dates, unknown categories, negative amounts, and 30 items`() {
+        val itemsJson = (1..30).joinToString(",") { idx ->
+            """{"description":"Item $idx","amount":${if (idx == 1) -5.0 else 2.5}}"""
+        }
+        val longNote = "A".repeat(450)
+        val json = """
+            {
+              "merchantName": "   ",
+              "receiptDate": "2026-02-31",
+              "currency": "$1",
+              "subtotalAmount": 0.0,
+              "taxAmount": -4.0,
+              "totalAmount": 25.0,
+              "category": "CRYPTO_GAMING",
+              "deductible": false,
+              "lineItems": [$itemsJson],
+              "confidenceNote": "$longNote"
+            }
+        """.trimIndent()
+
+        val draft = ReceiptJsonParser.parse(json, fallbackDate = "2026-11-28").getOrThrow()
+        assertEquals("Comercio detectado", draft.merchantName)
+        assertEquals("2026-11-28", draft.receiptDate)
+        assertEquals("USD", draft.currency)
+        assertEquals(0.0, draft.taxAmount, 0.001)
+        assertEquals(25.0, draft.totalAmount, 0.001)
+        assertEquals(25.0, draft.subtotalAmount, 0.001)
+        assertEquals(ExpenseCategory.OTHER, draft.category)
+        assertFalse(draft.deductible)
+        assertEquals(25, draft.lineItemsSummary.size)
+        assertEquals("Item 1 • USD 0.00", draft.lineItemsSummary.first())
+        assertEquals(300, draft.confidenceNote?.length)
+    }
+
+    @Test
+    fun `DEF-17 malformed or truncated JSON returns Result failure instead of throwing`() {
+        val result = ReceiptJsonParser.parse("{not-valid-json", fallbackDate = "2026-11-28")
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+
+        val emptyNoteJson = """{"merchantName":"Tienda","receiptDate":"2026-11-28","totalAmount":10.0,"confidenceNote":"   "}"""
+        val draft = ReceiptJsonParser.parse(emptyNoteJson, fallbackDate = "2026-11-28").getOrThrow()
+        assertNull(draft.confidenceNote)
+    }
+}

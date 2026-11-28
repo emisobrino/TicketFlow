@@ -12,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.SimpleDateFormat
 import java.util.Locale
 
 interface ExpenseStore {
@@ -66,7 +69,7 @@ object ExpenseDataSupport {
         require(currency.length in 3..6) { "La moneda debe tener entre 3 y 6 letras (ej. USD, MXN)." }
 
         val date = draft.receiptDate.trim()
-        require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(date)) {
+        require(isValidIsoDate(date)) {
             "La fecha debe tener formato AAAA-MM-DD."
         }
         val monthKey = date.substring(0, 7)
@@ -141,15 +144,43 @@ object ExpenseDataSupport {
         }
     }
 
+    fun isValidIsoDate(value: String): Boolean {
+        val trimmed = value.trim()
+        if (!Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(trimmed)) return false
+        return try {
+            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                isLenient = false
+            }
+            parser.parse(trimmed) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun parseDecimalAmount(raw: String): Double? =
+        raw.trim().replace(",", ".").toDoubleOrNull()
+
     private fun escapeCsv(value: String): String {
         val cleaned = value.replace("\r", " ").replace("\n", " ")
-        return if (cleaned.contains(",") || cleaned.contains("\"")) {
-            "\"${cleaned.replace("\"", "\"\"")}\""
+        val trimmedStart = cleaned.trimStart()
+        val formulaSafe = if (
+            trimmedStart.startsWith("=") ||
+            trimmedStart.startsWith("+") ||
+            trimmedStart.startsWith("-") ||
+            trimmedStart.startsWith("@") ||
+            cleaned.startsWith("\t")
+        ) {
+            "'$cleaned"
         } else {
             cleaned
+        }
+        return if (formulaSafe.contains(",") || formulaSafe.contains("\"") || formulaSafe.contains(";")) {
+            "\"${formulaSafe.replace("\"", "\"\"")}\""
+        } else {
+            formulaSafe
         }
     }
 
     private fun roundTwoDecimals(value: Double): Double =
-        kotlin.math.round(value * 100.0) / 100.0
+        BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
 }

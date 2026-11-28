@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +85,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
+import com.example.data.repository.ExpenseDataSupport
 import com.example.ui.theme.HeroAmberGlow
 import com.example.ui.viewmodel.ScanUiState
 import java.io.File
@@ -102,13 +104,14 @@ fun ScanAndReviewSheet(
 
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var cameraPermissionDenied by remember { mutableStateOf(false) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingCameraUri
+        val uri = pendingCameraUriString?.let { Uri.parse(it) }
+        pendingCameraUriString = null
         if (success && uri != null) {
             onImageSelected(uri)
         }
@@ -120,7 +123,7 @@ fun ScanAndReviewSheet(
         if (granted) {
             cameraPermissionDenied = false
             val uri = createTempReceiptUri(context)
-            pendingCameraUri = uri
+            pendingCameraUriString = uri.toString()
             takePictureLauncher.launch(uri)
         } else {
             cameraPermissionDenied = true
@@ -191,7 +194,7 @@ fun ScanAndReviewSheet(
                                 ) == PackageManager.PERMISSION_GRANTED
                                 if (hasPermission) {
                                     val uri = createTempReceiptUri(context)
-                                    pendingCameraUri = uri
+                                    pendingCameraUriString = uri.toString()
                                     takePictureLauncher.launch(uri)
                                 } else {
                                     cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -450,7 +453,7 @@ private fun AnalyzingReceiptView(previewUri: Uri) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReceiptReviewForm(
+internal fun ReceiptReviewForm(
     initialDraft: ExpenseDraftInput,
     previewUri: Uri?,
     isEditing: Boolean,
@@ -735,22 +738,22 @@ private fun ReceiptReviewForm(
 
         Button(
             onClick = {
-                val parsedTotal = totalText.replace(",", ".").toDoubleOrNull()
-                val parsedTax = taxText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                val parsedSubtotal = subtotalText.replace(",", ".").toDoubleOrNull()
+                val parsedTotal = ExpenseDataSupport.parseDecimalAmount(totalText)
+                val parsedTax = ExpenseDataSupport.parseDecimalAmount(taxText) ?: 0.0
+                val parsedSubtotal = ExpenseDataSupport.parseDecimalAmount(subtotalText)
                     ?: ((parsedTotal ?: 0.0) - parsedTax).coerceAtLeast(0.0)
 
                 when {
                     merchantName.isBlank() -> {
                         validationError = "Ingresa el nombre del comercio."
                     }
-                    parsedTotal == null || parsedTotal < 0.0 -> {
+                    parsedTotal == null || !parsedTotal.isFinite() || parsedTotal < 0.0 || parsedTotal > 10_000_000.0 -> {
                         validationError = "Ingresa un importe total válido."
                     }
-                    parsedTax < 0.0 -> {
+                    !parsedTax.isFinite() || parsedTax < 0.0 || parsedTax > 10_000_000.0 -> {
                         validationError = "El impuesto no puede ser negativo."
                     }
-                    !Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(receiptDate.trim()) -> {
+                    !ExpenseDataSupport.isValidIsoDate(receiptDate) -> {
                         validationError = "La fecha debe seguir el formato AAAA-MM-DD."
                     }
                     else -> {

@@ -115,7 +115,7 @@ abstract class TicketFlowDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: TicketFlowDatabase? = null
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE local_expenses ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'"
@@ -126,7 +126,7 @@ abstract class TicketFlowDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `receipts` (" +
