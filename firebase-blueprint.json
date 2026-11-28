@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "Expense": {
+      "title": "Expense",
+      "description": "Recibo escaneado o gasto registrado por el usuario.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID del propietario autenticado."
+        },
+        "merchantName": {
+          "type": "string",
+          "description": "Nombre del comercio o proveedor."
+        },
+        "totalAmount": {
+          "type": "number",
+          "description": "Importe total del recibo."
+        },
+        "taxAmount": {
+          "type": "number",
+          "description": "Impuestos o IVA extraídos."
+        },
+        "subtotalAmount": {
+          "type": "number",
+          "description": "Importe neto antes de impuestos."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Código de moneda ISO (ej. USD, MXN, EUR)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["MATERIALS", "FUEL", "TOOLS", "MEALS", "TRANSPORT", "SERVICES", "OTHER"],
+          "description": "Categoría fiscal del gasto."
+        },
+        "receiptDate": {
+          "type": "string",
+          "description": "Fecha del comprobante en formato YYYY-MM-DD."
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Clave mensual YYYY-MM para agrupación."
+        },
+        "projectTag": {
+          "type": "string",
+          "description": "Etiqueta opcional de cliente o proyecto."
+        },
+        "deductible": {
+          "type": "boolean",
+          "description": "Indica si el gasto se marca como deducible."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Notas adicionales opcionales."
+        },
+        "lineItemsSummary": {
+          "type": "array",
+          "description": "Lista acotada de conceptos extraídos (máximo 25)."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["AI_SCAN", "MANUAL"],
+          "description": "Origen del registro."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de creación generado con FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de actualización generado con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "merchantName",
+        "totalAmount",
+        "taxAmount",
+        "subtotalAmount",
+        "currency",
+        "category",
+        "receiptDate",
+        "monthKey",
+        "deductible",
+        "source",
+        "lineItemsSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Colección de gastos y recibos privados aislados por usuario autenticado."
+    }
+  }
+}

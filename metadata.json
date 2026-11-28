@@ -1,0 +1,6 @@
+{
+  "name": "TicketFlow",
+  "description": "Escáner de recibos y gestión de gastos online con IA multimodal",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

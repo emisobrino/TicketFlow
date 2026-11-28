@@ -1,0 +1,155 @@
+package com.example.data.repository
+
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
+import com.example.data.model.Expense
+import com.example.data.model.ExpenseCategory
+import com.example.data.model.ExpenseDraftInput
+import com.example.data.model.ExpenseSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+interface ExpenseStore {
+    fun observeExpenses(userId: String): Flow<List<Expense>>
+    fun observePendingSyncCount(userId: String): Flow<Int>
+    suspend fun syncPending(userId: String): Result<Int>
+    suspend fun addExpense(userId: String, draft: ExpenseDraftInput): Result<String>
+    suspend fun updateExpense(userId: String, expenseId: String, draft: ExpenseDraftInput): Result<Unit>
+    suspend fun deleteExpense(userId: String, expenseId: String): Result<Unit>
+    suspend fun exportExpensesToCsv(
+        context: Context,
+        expenses: List<Expense>,
+        fileLabel: String
+    ): Result<Uri>
+}
+
+data class NormalizedExpenseInput(
+    val merchantName: String,
+    val totalAmount: Double,
+    val taxAmount: Double,
+    val subtotalAmount: Double,
+    val currency: String,
+    val category: ExpenseCategory,
+    val receiptDate: String,
+    val monthKey: String,
+    val projectTag: String?,
+    val deductible: Boolean,
+    val notes: String?,
+    val lineItemsSummary: List<String>,
+    val source: ExpenseSource
+)
+
+object ExpenseDataSupport {
+    fun validateAndNormalize(draft: ExpenseDraftInput): NormalizedExpenseInput {
+        val merchant = draft.merchantName.trim().take(120)
+        require(merchant.isNotEmpty()) { "Ingresa el nombre del comercio o proveedor." }
+
+        require(draft.totalAmount >= 0.0 && draft.totalAmount <= 10_000_000.0) {
+            "El importe total debe estar entre 0 y 10,000,000."
+        }
+        require(draft.taxAmount >= 0.0 && draft.taxAmount <= 10_000_000.0) {
+            "El impuesto debe ser mayor o igual a 0."
+        }
+        require(draft.subtotalAmount >= 0.0 && draft.subtotalAmount <= 10_000_000.0) {
+            "El subtotal debe ser mayor o igual a 0."
+        }
+
+        val currency = draft.currency.trim().uppercase(Locale.US)
+            .replace(Regex("[^A-Z]"), "")
+            .ifBlank { "USD" }
+            .take(6)
+        require(currency.length in 3..6) { "La moneda debe tener entre 3 y 6 letras (ej. USD, MXN)." }
+
+        val date = draft.receiptDate.trim()
+        require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(date)) {
+            "La fecha debe tener formato AAAA-MM-DD."
+        }
+        val monthKey = date.substring(0, 7)
+
+        val projectTag = draft.projectTag.trim().take(60).ifBlank { null }
+        val notes = draft.notes.trim().take(500).ifBlank { null }
+        val items = draft.lineItemsSummary
+            .map { it.trim().take(120) }
+            .filter { it.isNotEmpty() }
+            .take(25)
+
+        return NormalizedExpenseInput(
+            merchantName = merchant,
+            totalAmount = roundTwoDecimals(draft.totalAmount),
+            taxAmount = roundTwoDecimals(draft.taxAmount),
+            subtotalAmount = roundTwoDecimals(draft.subtotalAmount),
+            currency = currency,
+            category = draft.category,
+            receiptDate = date,
+            monthKey = monthKey,
+            projectTag = projectTag,
+            deductible = draft.deductible,
+            notes = notes,
+            lineItemsSummary = items,
+            source = draft.source
+        )
+    }
+
+    suspend fun exportToCsv(
+        context: Context,
+        expenses: List<Expense>,
+        fileLabel: String
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        try {
+            val safeLabel = fileLabel.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "todos" }
+            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val csvFile = File(exportsDir, "ticketflow_gastos_${safeLabel}.csv")
+
+            val builder = StringBuilder()
+            builder.append('\uFEFF')
+            builder.append("Fecha,Comercio,Categoria,Proyecto,Moneda,Subtotal,IVA_Impuestos,Total,Deducible,Origen,Conceptos,Notas\n")
+
+            for (expense in expenses) {
+                val row = listOf(
+                    expense.receiptDate,
+                    expense.merchantName,
+                    expense.parsedCategory.labelEs,
+                    expense.projectTag.orEmpty(),
+                    expense.currency,
+                    String.format(Locale.US, "%.2f", expense.subtotalAmount),
+                    String.format(Locale.US, "%.2f", expense.taxAmount),
+                    String.format(Locale.US, "%.2f", expense.totalAmount),
+                    if (expense.deductible) "Si" else "No",
+                    if (expense.parsedSource == ExpenseSource.AI_SCAN) "Escaneo IA" else "Manual",
+                    expense.lineItemsSummary.joinToString(" | "),
+                    expense.notes.orEmpty()
+                ).joinToString(",") { escapeCsv(it) }
+                builder.append(row).append('\n')
+            }
+
+            csvFile.writeText(builder.toString(), Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                csvFile
+            )
+            Result.success(uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun escapeCsv(value: String): String {
+        val cleaned = value.replace("\r", " ").replace("\n", " ")
+        return if (cleaned.contains(",") || cleaned.contains("\"")) {
+            "\"${cleaned.replace("\"", "\"\"")}\""
+        } else {
+            cleaned
+        }
+    }
+
+    private fun roundTwoDecimals(value: Double): Double =
+        kotlin.math.round(value * 100.0) / 100.0
+}

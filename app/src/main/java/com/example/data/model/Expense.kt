@@ -1,0 +1,116 @@
+package com.example.data.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+enum class SyncStatus {
+    SYNCED,
+    PENDING_CREATE,
+    PENDING_UPDATE,
+    PENDING_DELETE;
+
+    companion object {
+        fun fromRaw(raw: String?): SyncStatus {
+            if (raw.isNullOrBlank()) return SYNCED
+            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: SYNCED
+        }
+    }
+}
+
+enum class ExpenseCategory(val labelEs: String) {
+    MATERIALS("Materiales"),
+    FUEL("Combustible"),
+    TOOLS("Herramientas"),
+    MEALS("Comida"),
+    TRANSPORT("Transporte"),
+    SERVICES("Servicios"),
+    OTHER("Otros");
+
+    companion object {
+        fun fromRaw(raw: String?): ExpenseCategory {
+            if (raw.isNullOrBlank()) return OTHER
+            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: OTHER
+        }
+    }
+}
+
+enum class ExpenseSource {
+    AI_SCAN,
+    MANUAL;
+
+    companion object {
+        fun fromRaw(raw: String?): ExpenseSource {
+            if (raw.isNullOrBlank()) return MANUAL
+            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: MANUAL
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Expense(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val merchantName: String = "",
+    val totalAmount: Double = 0.0,
+    val taxAmount: Double = 0.0,
+    val subtotalAmount: Double = 0.0,
+    val currency: String = "USD",
+    val category: String = ExpenseCategory.OTHER.name,
+    val receiptDate: String = "",
+    val monthKey: String = "",
+    val projectTag: String? = null,
+    val deductible: Boolean = true,
+    val notes: String? = null,
+    val lineItemsSummary: List<String> = emptyList(),
+    val source: String = ExpenseSource.AI_SCAN.name,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    @get:Exclude val syncStatus: String = SyncStatus.SYNCED.name
+) {
+    val parsedCategory: ExpenseCategory
+        get() = ExpenseCategory.fromRaw(category)
+
+    val parsedSource: ExpenseSource
+        get() = ExpenseSource.fromRaw(source)
+
+    @get:Exclude
+    val parsedSyncStatus: SyncStatus
+        get() = SyncStatus.fromRaw(syncStatus)
+}
+
+data class ExpenseDraftInput(
+    val merchantName: String,
+    val totalAmount: Double,
+    val taxAmount: Double,
+    val subtotalAmount: Double,
+    val currency: String,
+    val category: ExpenseCategory,
+    val receiptDate: String,
+    val projectTag: String,
+    val deductible: Boolean,
+    val notes: String,
+    val lineItemsSummary: List<String>,
+    val source: ExpenseSource,
+    val confidenceNote: String? = null
+)
+
+data class CategoryBreakdown(
+    val category: ExpenseCategory,
+    val totalAmount: Double,
+    val count: Int,
+    val fraction: Float
+)
+
+data class ExpenseSummary(
+    val totalSpent: Double = 0.0,
+    val totalTax: Double = 0.0,
+    val deductibleTotal: Double = 0.0,
+    val receiptCount: Int = 0,
+    val primaryCurrency: String = "USD",
+    val categories: List<CategoryBreakdown> = emptyList()
+)

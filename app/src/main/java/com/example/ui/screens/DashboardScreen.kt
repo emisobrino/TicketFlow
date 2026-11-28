@@ -1,0 +1,166 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.Expense
+import com.example.data.model.ExpenseCategory
+import com.example.ui.components.CategoryBreakdownCard
+import com.example.ui.components.EmptyExpensesState
+import com.example.ui.components.ExpenseListItemCard
+import com.example.ui.components.HeroSummaryCard
+import com.example.ui.components.formatMonthLabel
+import com.example.ui.viewmodel.DashboardViewData
+import com.example.ui.viewmodel.ExpenseFilters
+import com.example.ui.viewmodel.ExpensesUiState
+
+@Composable
+fun DashboardScreen(
+    data: DashboardViewData,
+    onSelectMonth: (String) -> Unit,
+    onToggleCategory: (ExpenseCategory) -> Unit,
+    onExpenseClick: (Expense) -> Unit,
+    onScanClick: () -> Unit,
+    onViewAllExpenses: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (val state = data.uiState) {
+        ExpensesUiState.Loading -> {
+            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+
+        is ExpensesUiState.Error -> {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Text(
+                        text = state.message,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+
+        is ExpensesUiState.Success -> {
+            LazyColumn(
+                modifier = modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (data.availableMonths.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = data.filters.selectedMonthKey == ExpenseFilters.ALL_MONTHS_KEY,
+                                onClick = { onSelectMonth(ExpenseFilters.ALL_MONTHS_KEY) },
+                                label = { Text("Todos") },
+                                modifier = Modifier.testTag("month_chip_all")
+                            )
+                            data.availableMonths.forEach { monthKey ->
+                                FilterChip(
+                                    selected = data.filters.selectedMonthKey == monthKey,
+                                    onClick = { onSelectMonth(monthKey) },
+                                    label = { Text(formatMonthLabel(monthKey)) },
+                                    modifier = Modifier.testTag("month_chip_$monthKey")
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    HeroSummaryCard(
+                        summary = data.summary,
+                        monthLabel = formatMonthLabel(data.filters.selectedMonthKey)
+                    )
+                }
+
+                if (data.summary.categories.isNotEmpty()) {
+                    item {
+                        CategoryBreakdownCard(
+                            categories = data.summary.categories,
+                            currency = data.summary.primaryCurrency,
+                            selectedCategory = data.filters.selectedCategory,
+                            onCategoryClick = onToggleCategory
+                        )
+                    }
+                }
+
+                if (data.filteredExpenses.isEmpty()) {
+                    item {
+                        EmptyExpensesState(
+                            title = stringResource(R.string.empty_expenses_title),
+                            subtitle = stringResource(R.string.empty_expenses_subtitle),
+                            actionLabel = "Escanear primer recibo",
+                            onActionClick = onScanClick
+                        )
+                    }
+                } else {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Movimientos recientes",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            if (data.filteredExpenses.size > 5) {
+                                TextButton(onClick = onViewAllExpenses) {
+                                    Text("Ver todos")
+                                }
+                            }
+                        }
+                    }
+
+                    items(
+                        items = data.filteredExpenses.take(6),
+                        key = { it.id }
+                    ) { expense ->
+                        ExpenseListItemCard(
+                            expense = expense,
+                            onClick = { onExpenseClick(expense) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

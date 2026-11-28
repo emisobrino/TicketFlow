@@ -1,0 +1,44 @@
+<resources>
+    <string name="app_name">TicketFlow</string>
+    <string name="auth_headline">Tus recibos e impuestos ordenados en segundos</string>
+    <string name="auth_subtitle">Fotografía tickets de compra, extrae IVA y conceptos con IA y sincroniza tus gastos en la nube.</string>
+    <string name="auth_feature_scan">Extracción automática con IA multimodal</string>
+    <string name="auth_feature_tax">Control de IVA y gastos deducibles</string>
+    <string name="auth_feature_cloud">Respaldo online y exportación a CSV</string>
+    <string name="auth_sign_in_google">Continuar con Google</string>
+    <string name="auth_signing_in">Conectando con Google...</string>
+    <string name="auth_local_test_login">Entrar en modo prueba local</string>
+    <string name="auth_local_test_hint">Sin cuenta Google • Datos guardados solo en este dispositivo</string>
+    <string name="local_mode_badge">Prueba local</string>
+    <string name="sign_out_local_message">Saldrás del modo prueba local. Los recibos guardados localmente seguirán en este dispositivo.</string>
+
+    <string name="nav_dashboard">Resumen</string>
+    <string name="nav_expenses">Gastos</string>
+    <string name="nav_reports">Reportes</string>
+    <string name="action_scan_receipt">Escanear</string>
+    <string name="action_sign_out">Cerrar sesión</string>
+    <string name="sign_out_title">¿Cerrar sesión?</string>
+    <string name="sign_out_message">Tus recibos permanecen seguros en tu cuenta de Google. Puedes volver a entrar cuando quieras.</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_confirm">Confirmar</string>
+    <string name="action_save">Guardar gasto</string>
+    <string name="action_update">Actualizar gasto</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_edit">Editar</string>
+    <string name="action_retry">Reintentar</string>
+    <string name="action_export_csv">Exportar CSV</string>
+
+    <string name="scan_sheet_title">Registrar nuevo gasto</string>
+    <string name="scan_option_camera">Tomar foto del recibo</string>
+    <string name="scan_option_camera_desc">Usa la cámara para escanear un ticket físico</string>
+    <string name="scan_option_gallery">Elegir imagen de galería</string>
+    <string name="scan_option_gallery_desc">Selecciona una captura o foto existente</string>
+    <string name="scan_option_manual">Carga manual rápida</string>
+    <string name="scan_option_manual_desc">Ingresa comercio, importe y categoría sin foto</string>
+    <string name="scan_analyzing">Analizando recibo con IA...</string>
+    <string name="scan_analyzing_hint">Extrayendo comercio, impuestos, fecha y conceptos</string>
+
+    <string name="camera_permission_denied">Se necesita permiso de cámara para fotografiar recibos. También puedes elegir una imagen de la galería.</string>
+    <string name="empty_expenses_title">Aún no tienes gastos registrados</string>
+    <string name="empty_expenses_subtitle">Toca \"Escanear\" para fotografiar tu primer ticket y ver el desglose automático.</string>
+</resources>
