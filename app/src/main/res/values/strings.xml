@@ -49,4 +49,8 @@
     <string name="camera_permission_denied">Se necesita permiso de cámara para fotografiar recibos. También puedes elegir una imagen de la galería.</string>
     <string name="empty_expenses_title">Aún no tienes gastos registrados</string>
     <string name="empty_expenses_subtitle">Toca \"Escanear\" para fotografiar tu primer ticket y ver el desglose automático.</string>
+    <string name="dashboard_donut_title">Distribución del mes actual</string>
+    <string name="dashboard_donut_empty">Sin gastos en %1$s</string>
+    <string name="dashboard_donut_empty_hint">Escanea un ticket o registra un gasto del mes en curso para ver la distribución por categoría.</string>
+    <string name="dashboard_donut_clear_filter">Toca para limpiar</string>
 </resources>

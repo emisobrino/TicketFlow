@@ -24,6 +24,7 @@ import com.example.data.repository.PdfDocumentTarget
 import com.example.data.repository.PdfPageCanvas
 import com.example.data.repository.PdfReportExporter
 import com.example.testutil.clearFileProviderCache
+import com.example.ui.components.CategoryDonutChartCard
 import com.example.ui.theme.TicketFlowTheme
 import com.example.ui.viewmodel.DashboardViewData
 import com.example.ui.viewmodel.ExpenseFilters
@@ -357,5 +358,120 @@ class CurrencyAndExportRobolectricTest {
         composeRule.onNodeWithTag("settings_reset_confirm_button").performClick()
         composeRule.waitForIdle()
         assertTrue(resetCalled)
+    }
+
+    @Test
+    fun `UT-26 DashboardScreen renders current-month category donut chart with multi-currency switch and category toggle`() {
+        val toggledCategories = mutableListOf<ExpenseCategory>()
+        val novSummary = ExpenseSummary(
+            receiptCount = 3,
+            currencySummaries = listOf(
+                CurrencySummary(
+                    currency = "USD",
+                    totalSpent = 200.0,
+                    totalTax = 20.0,
+                    deductibleTotal = 200.0,
+                    nonDeductibleTotal = 0.0,
+                    deductibleRatio = 1.0f,
+                    receiptCount = 2,
+                    categories = listOf(
+                        CategoryBreakdown(ExpenseCategory.MATERIALS, "USD", 150.0, 1, 0.75f),
+                        CategoryBreakdown(ExpenseCategory.FUEL, "USD", 50.0, 1, 0.25f)
+                    )
+                ),
+                CurrencySummary(
+                    currency = "UYU",
+                    totalSpent = 400.0,
+                    totalTax = 40.0,
+                    deductibleTotal = 0.0,
+                    nonDeductibleTotal = 400.0,
+                    deductibleRatio = 0.0f,
+                    receiptCount = 1,
+                    categories = listOf(
+                        CategoryBreakdown(ExpenseCategory.MEALS, "UYU", 400.0, 1, 1.0f)
+                    )
+                )
+            )
+        )
+        val sampleExpense = Expense(
+            id = "e1",
+            userId = "u1",
+            merchantName = "Ferretería",
+            totalAmount = 150.0,
+            taxAmount = 15.0,
+            subtotalAmount = 135.0,
+            currency = "USD",
+            category = ExpenseCategory.MATERIALS.name,
+            receiptDate = "2026-11-28",
+            monthKey = "2026-11"
+        )
+        val data = DashboardViewData(
+            uiState = ExpensesUiState.Success(listOf(sampleExpense)),
+            filteredExpenses = listOf(sampleExpense),
+            availableMonths = listOf("2026-11"),
+            summary = novSummary,
+            filters = ExpenseFilters(),
+            currentMonthKey = "2026-11",
+            currentMonthSummary = novSummary
+        )
+
+        composeRule.setContent {
+            TicketFlowTheme(darkTheme = true) {
+                DashboardScreen(
+                    data = data,
+                    onSelectMonth = {},
+                    onToggleCategory = { toggledCategories.add(it) },
+                    onExpenseClick = {},
+                    onScanClick = {},
+                    onViewAllExpenses = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("dashboard_list")
+            .performScrollToNode(hasTestTag("current_month_donut_card"))
+        composeRule.onNodeWithTag("current_month_donut_card").assertExists()
+
+        composeRule.onNodeWithTag("dashboard_list")
+            .performScrollToNode(hasTestTag("current_month_donut_canvas"))
+        composeRule.onNodeWithTag("current_month_donut_canvas").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("dashboard_list")
+            .performScrollToNode(hasTestTag("donut_legend_row_MATERIALS"))
+        composeRule.onNodeWithTag("donut_legend_row_MATERIALS").assertIsDisplayed()
+        composeRule.onNodeWithTag("donut_legend_row_FUEL").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("75%").assertExists()
+        composeRule.onNodeWithText("25%").assertExists()
+
+        // Tap legend row toggles category filter
+        composeRule.onNodeWithTag("donut_legend_row_MATERIALS").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(ExpenseCategory.MATERIALS), toggledCategories)
+
+        // Switch donut currency to UYU without mixing USD
+        composeRule.onNodeWithTag("dashboard_list")
+            .performScrollToNode(hasTestTag("donut_currency_chip_UYU"))
+        composeRule.onNodeWithTag("donut_currency_chip_UYU").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_list")
+            .performScrollToNode(hasTestTag("donut_legend_row_MEALS"))
+        composeRule.onNodeWithTag("donut_legend_row_MEALS").assertIsDisplayed()
+        composeRule.onNodeWithText("100%").assertExists()
+    }
+
+    @Test
+    fun `UT-27 CategoryDonutChartCard displays friendly empty state when current month has no expenses`() {
+        composeRule.setContent {
+            TicketFlowTheme(darkTheme = true) {
+                CategoryDonutChartCard(
+                    currentMonthKey = "2026-11",
+                    currentMonthSummary = ExpenseSummary(),
+                    selectedCategory = null,
+                    onCategoryClick = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("current_month_donut_empty").assertIsDisplayed()
     }
 }

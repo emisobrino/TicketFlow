@@ -19,6 +19,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import java.text.SimpleDateFormat
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -328,5 +330,76 @@ class ExpensesViewModelTest {
 
             dataCollector.cancel()
             prefsCollector.cancel()
+        }
+
+    @Test
+    fun `UT-25 currentMonthSummary isolates current month category distribution across filters and currencies`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeExpenseStore()
+            store.setExpenses(
+                listOf(
+                    sampleExpense(
+                        id = "nov_mat",
+                        total = 150.0,
+                        currency = "USD",
+                        category = ExpenseCategory.MATERIALS,
+                        monthKey = "2026-11"
+                    ),
+                    sampleExpense(
+                        id = "nov_fuel",
+                        total = 50.0,
+                        currency = "USD",
+                        category = ExpenseCategory.FUEL,
+                        monthKey = "2026-11"
+                    ),
+                    sampleExpense(
+                        id = "nov_uyu",
+                        total = 400.0,
+                        currency = "UYU",
+                        category = ExpenseCategory.MEALS,
+                        monthKey = "2026-11"
+                    ),
+                    sampleExpense(
+                        id = "oct_old",
+                        total = 999.0,
+                        currency = "USD",
+                        category = ExpenseCategory.TOOLS,
+                        monthKey = "2026-10"
+                    )
+                )
+            )
+            val fixedNow = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse("2026-11-28")!!
+            val viewModel = ExpensesViewModel(
+                repository = store,
+                aiRepository = ReceiptAiRepository(),
+                currentUserId = "user_a",
+                currentDateProvider = { fixedNow }
+            )
+            val collector = backgroundScope.launch { viewModel.viewData.collect {} }
+            advanceUntilIdle()
+
+            // Switch main dashboard filter to October + TOOLS; currentMonthSummary must still reflect all Nov 2026 categories
+            viewModel.setMonthFilter("2026-10")
+            viewModel.toggleCategoryFilter(ExpenseCategory.TOOLS)
+            advanceUntilIdle()
+
+            val data = viewModel.viewData.value
+            assertEquals("2026-11", data.currentMonthKey)
+            assertEquals(3, data.currentMonthSummary.receiptCount)
+
+            val usd = data.currentMonthSummary.currencySummaries.first { it.currency == "USD" }
+            assertEquals(200.0, usd.totalSpent, 0.001)
+            assertEquals(2, usd.categories.size)
+            assertEquals(ExpenseCategory.MATERIALS, usd.categories[0].category)
+            assertEquals(0.75f, usd.categories[0].fraction, 0.001f)
+            assertEquals(ExpenseCategory.FUEL, usd.categories[1].category)
+            assertEquals(0.25f, usd.categories[1].fraction, 0.001f)
+
+            val uyu = data.currentMonthSummary.currencySummaries.first { it.currency == "UYU" }
+            assertEquals(400.0, uyu.totalSpent, 0.001)
+            assertEquals(ExpenseCategory.MEALS, uyu.categories.single().category)
+            assertEquals(1.0f, uyu.categories.single().fraction, 0.001f)
+
+            collector.cancel()
         }
 }

@@ -78,7 +78,9 @@ data class DashboardViewData(
     val filteredExpenses: List<Expense>,
     val availableMonths: List<String>,
     val summary: ExpenseSummary,
-    val filters: ExpenseFilters
+    val filters: ExpenseFilters,
+    val currentMonthKey: String = "",
+    val currentMonthSummary: ExpenseSummary = ExpenseSummary()
 )
 
 class ExpensesViewModel(
@@ -86,7 +88,8 @@ class ExpensesViewModel(
     private val aiRepository: ReceiptAiRepository,
     private val currentUserId: String,
     private val preferencesStore: UserPreferencesStore = InMemoryUserPreferencesStore(),
-    private val preferenceScopeKey: String = currentUserId
+    private val preferenceScopeKey: String = currentUserId,
+    private val currentDateProvider: () -> Date = { Date() }
 ) : ViewModel() {
 
     private val _filters = MutableStateFlow(ExpenseFilters())
@@ -161,13 +164,17 @@ class ExpensesViewModel(
             matchesMonth && matchesCat && matchesDeductible && matchesQuery
         }
 
+        val currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(currentDateProvider())
+        val currentMonthSummary = buildSummary(all.filter { it.monthKey == currentMonthKey })
         val summary = buildSummary(filtered)
         DashboardViewData(
             uiState = state,
             filteredExpenses = filtered,
             availableMonths = availableMonths,
             summary = summary,
-            filters = activeFilters
+            filters = activeFilters,
+            currentMonthKey = currentMonthKey,
+            currentMonthSummary = currentMonthSummary
         )
     }.stateIn(
         scope = viewModelScope,
@@ -177,7 +184,9 @@ class ExpensesViewModel(
             filteredExpenses = emptyList(),
             availableMonths = emptyList(),
             summary = ExpenseSummary(),
-            filters = ExpenseFilters()
+            filters = ExpenseFilters(),
+            currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(currentDateProvider()),
+            currentMonthSummary = ExpenseSummary()
         )
     )
 
@@ -268,7 +277,7 @@ class ExpensesViewModel(
     }
 
     fun startManualDraft() {
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(currentDateProvider())
         val preferredCurrency = preferencesStore.getPreferences(preferenceScopeKey)
             .defaultCurrency
             .ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }

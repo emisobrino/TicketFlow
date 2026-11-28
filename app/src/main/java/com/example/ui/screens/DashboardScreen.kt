@@ -28,6 +28,7 @@ import com.example.data.model.CurrencyCatalog
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.ui.components.CategoryBreakdownCard
+import com.example.ui.components.CategoryDonutChartCard
 import com.example.ui.components.EmptyExpensesState
 import com.example.ui.components.ExpenseListItemCard
 import com.example.ui.components.HeroSummaryCard
@@ -76,7 +77,9 @@ fun DashboardScreen(
 
         is ExpensesUiState.Success -> {
             LazyColumn(
-                modifier = modifier.fillMaxSize(),
+                modifier = modifier
+                    .fillMaxSize()
+                    .testTag("dashboard_list"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -112,6 +115,17 @@ fun DashboardScreen(
                         monthLabel = formatMonthLabel(data.filters.selectedMonthKey),
                         fallbackCurrency = fallbackCurrency
                     )
+                }
+
+                if (data.availableMonths.isNotEmpty() || data.currentMonthSummary.receiptCount > 0) {
+                    item {
+                        CategoryDonutChartCard(
+                            currentMonthKey = data.currentMonthKey,
+                            currentMonthSummary = data.currentMonthSummary,
+                            selectedCategory = data.filters.selectedCategory,
+                            onCategoryClick = onToggleCategory
+                        )
+                    }
                 }
 
                 if (data.summary.currencySummaries.any { it.categories.isNotEmpty() }) {
