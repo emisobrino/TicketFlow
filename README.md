@@ -8,10 +8,11 @@ TicketFlow permite fotografiar tickets y comprobantes de compra, extraer automá
 
 ## Capturas de uso
 
-| Resumen financiero | Escaneo IA y revisión | Reportes y exportación CSV |
+Capturas del emulador Android en modo oscuro. Gastos y Reportes muestran un recibo ficticio.
+
+| Resumen | Gastos | Reportes |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/resumen_dashboard.jpg" alt="Panel de resumen en TicketFlow" width="260" /> | <img src="docs/screenshots/escaneo_ia_revision.jpg" alt="Revisión de recibo extraído con IA" width="260" /> | <img src="docs/screenshots/reportes_csv.jpg" alt="Balance fiscal y exportación CSV" width="260" /> |
-| **Resumen (`Resumen`)**: Totales por mes, IVA acumulado, monto deducible y desglose interactivo por categoría. | **Escáner IA (`Escanear`)**: Captura o galería con extracción automática y edición asistida antes de guardar. | **Reportes (`Reportes`)**: Proporción deducible, balance fiscal y descarga directa en archivo `.csv`. |
+| <img src="docs/screenshots/resumen.png" alt="Resumen de TicketFlow sin gastos registrados" width="260" /> | <img src="docs/screenshots/gastos.png" alt="Listado de gastos con un recibo de prueba" width="260" /> | <img src="docs/screenshots/reportes.png" alt="Balance fiscal y opción de exportar CSV" width="260" /> |
 
 ---
 
