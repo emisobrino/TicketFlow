@@ -6,13 +6,21 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.CategoryBreakdown
+import com.example.data.model.CurrencyCatalog
+import com.example.data.model.CurrencySummary
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.model.ExpenseSource
 import com.example.data.model.ExpenseSummary
+import com.example.data.model.ExportFilterSnapshot
+import com.example.data.model.ExportFormat
+import com.example.data.preferences.InMemoryUserPreferencesStore
+import com.example.data.preferences.UserPreferences
+import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.ExpenseStore
 import com.example.data.repository.ReceiptAiRepository
+import com.example.ui.components.formatMonthLabel
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,6 +35,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,7 +84,9 @@ data class DashboardViewData(
 class ExpensesViewModel(
     private val repository: ExpenseStore,
     private val aiRepository: ReceiptAiRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val preferencesStore: UserPreferencesStore = InMemoryUserPreferencesStore(),
+    private val preferenceScopeKey: String = currentUserId
 ) : ViewModel() {
 
     private val _filters = MutableStateFlow(ExpenseFilters())
@@ -91,6 +103,14 @@ class ExpensesViewModel(
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    val userPreferences: StateFlow<UserPreferences> = preferencesStore
+        .observePreferences(preferenceScopeKey)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = preferencesStore.getPreferences(preferenceScopeKey)
+        )
 
     val pendingSyncCount: StateFlow<Int> = repository.observePendingSyncCount(currentUserId)
         .catch { error ->
@@ -222,15 +242,43 @@ class ExpensesViewModel(
         _scanState.value = ScanUiState.Idle
     }
 
+    fun setDefaultCurrency(currencyCode: String) {
+        viewModelScope.launch {
+            preferencesStore.setDefaultCurrency(preferenceScopeKey, currencyCode)
+        }
+    }
+
+    fun toggleFavoriteCurrency(currencyCode: String) {
+        viewModelScope.launch {
+            preferencesStore.toggleFavoriteCurrency(preferenceScopeKey, currencyCode)
+        }
+    }
+
+    fun setPreferredExportFormat(format: ExportFormat) {
+        viewModelScope.launch {
+            preferencesStore.setPreferredExportFormat(preferenceScopeKey, format)
+        }
+    }
+
+    fun resetPreferences() {
+        viewModelScope.launch {
+            preferencesStore.resetPreferences(preferenceScopeKey)
+            _events.tryEmit("Preferencias restablecidas")
+        }
+    }
+
     fun startManualDraft() {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val preferredCurrency = preferencesStore.getPreferences(preferenceScopeKey)
+            .defaultCurrency
+            .ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }
         _scanState.value = ScanUiState.Reviewing(
             draft = ExpenseDraftInput(
                 merchantName = "",
                 totalAmount = 0.0,
                 taxAmount = 0.0,
                 subtotalAmount = 0.0,
-                currency = viewData.value.summary.primaryCurrency.ifBlank { "USD" },
+                currency = preferredCurrency,
                 category = ExpenseCategory.MATERIALS,
                 receiptDate = today,
                 projectTag = "",
@@ -334,6 +382,14 @@ class ExpensesViewModel(
     }
 
     fun exportCsv(context: Context, onReady: (Uri) -> Unit) {
+        exportExpenses(context, ExportFormat.CSV) { uri, _ -> onReady(uri) }
+    }
+
+    fun exportExpenses(
+        context: Context,
+        format: ExportFormat,
+        onReady: (Uri, ExportFormat) -> Unit
+    ) {
         val currentData = viewData.value
         if (currentData.filteredExpenses.isEmpty()) {
             _events.tryEmit("No hay gastos en el filtro actual para exportar.")
@@ -345,11 +401,34 @@ class ExpensesViewModel(
             } else {
                 currentData.filters.selectedMonthKey
             }
-            val result = repository.exportExpensesToCsv(context, currentData.filteredExpenses, label)
+            val result = when (format) {
+                ExportFormat.CSV -> repository.exportExpensesToCsv(
+                    context = context,
+                    expenses = currentData.filteredExpenses,
+                    fileLabel = label
+                )
+                ExportFormat.PDF -> repository.exportExpensesToPdf(
+                    context = context,
+                    expenses = currentData.filteredExpenses,
+                    summary = currentData.summary,
+                    filters = ExportFilterSnapshot(
+                        periodLabel = formatMonthLabel(currentData.filters.selectedMonthKey),
+                        categoryLabel = currentData.filters.selectedCategory?.labelEs,
+                        searchQuery = currentData.filters.searchQuery,
+                        onlyDeductible = currentData.filters.onlyDeductible
+                    ),
+                    fileLabel = label
+                )
+            }
             result.fold(
-                onSuccess = { uri -> onReady(uri) },
+                onSuccess = { uri -> onReady(uri, format) },
                 onFailure = { error ->
-                    _events.tryEmit(error.localizedMessage ?: "Error al generar el CSV.")
+                    val fallbackMsg = if (format == ExportFormat.PDF) {
+                        "Error al generar el PDF."
+                    } else {
+                        "Error al generar el CSV."
+                    }
+                    _events.tryEmit(error.localizedMessage ?: fallbackMsg)
                 }
             )
         }
@@ -357,34 +436,69 @@ class ExpensesViewModel(
 
     private fun buildSummary(expenses: List<Expense>): ExpenseSummary {
         if (expenses.isEmpty()) return ExpenseSummary()
-        val total = expenses.sumOf { it.totalAmount }
-        val tax = expenses.sumOf { it.taxAmount }
-        val deductibleTotal = expenses.filter { it.deductible }.sumOf { it.totalAmount }
-        val primaryCurrency = expenses.groupingBy { it.currency }
-            .eachCount()
-            .maxByOrNull { it.value }
-            ?.key ?: "USD"
 
-        val byCategory = expenses.groupBy { it.parsedCategory }
-            .map { (cat, list) ->
-                val catTotal = list.sumOf { it.totalAmount }
-                val fraction = if (total > 0.0) (catTotal / total).toFloat().coerceIn(0f, 1f) else 0f
-                CategoryBreakdown(
-                    category = cat,
-                    totalAmount = catTotal,
-                    count = list.size,
-                    fraction = fraction
+        val currencySummaries = expenses
+            .groupBy { expense ->
+                CurrencyCatalog.normalizeCode(expense.currency)
+                    .ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }
+            }
+            .map { (currency, groupExpenses) ->
+                val total = roundTwo(groupExpenses.sumOf { it.totalAmount })
+                val tax = roundTwo(groupExpenses.sumOf { it.taxAmount })
+                val deductibleTotal = roundTwo(
+                    groupExpenses.filter { it.deductible }.sumOf { it.totalAmount }
+                )
+                val nonDeductibleTotal = roundTwo((total - deductibleTotal).coerceAtLeast(0.0))
+                val deductibleRatio = if (total > 0.0) {
+                    (deductibleTotal / total).toFloat().coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+
+                val byCategory = groupExpenses.groupBy { it.parsedCategory }
+                    .map { (cat, list) ->
+                        val catTotal = roundTwo(list.sumOf { it.totalAmount })
+                        val fraction = if (total > 0.0) {
+                            (catTotal / total).toFloat().coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        CategoryBreakdown(
+                            category = cat,
+                            currency = currency,
+                            totalAmount = catTotal,
+                            count = list.size,
+                            fraction = fraction
+                        )
+                    }
+                    .sortedWith(
+                        compareByDescending<CategoryBreakdown> { it.totalAmount }
+                            .thenBy { it.category.name }
+                    )
+
+                CurrencySummary(
+                    currency = currency,
+                    totalSpent = total,
+                    totalTax = tax,
+                    deductibleTotal = deductibleTotal,
+                    nonDeductibleTotal = nonDeductibleTotal,
+                    deductibleRatio = deductibleRatio,
+                    receiptCount = groupExpenses.size,
+                    categories = byCategory
                 )
             }
-            .sortedByDescending { it.totalAmount }
+            .sortedWith(
+                compareByDescending<CurrencySummary> { it.receiptCount }
+                    .thenByDescending { it.totalSpent }
+                    .thenBy { it.currency }
+            )
 
         return ExpenseSummary(
-            totalSpent = total,
-            totalTax = tax,
-            deductibleTotal = deductibleTotal,
             receiptCount = expenses.size,
-            primaryCurrency = primaryCurrency,
-            categories = byCategory
+            currencySummaries = currencySummaries
         )
     }
+
+    private fun roundTwo(value: Double): Double =
+        BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
 }

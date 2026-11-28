@@ -95,4 +95,19 @@ class ReceiptJsonParserTest {
         val draft = ReceiptJsonParser.parse(emptyNoteJson, fallbackDate = "2026-11-28").getOrThrow()
         assertNull(draft.confidenceNote)
     }
+
+    @Test
+    fun `UT-18 preserves valid ISO 4217 currency detected by AI and rejects non-ISO codes`() {
+        val validOutsideCatalog = """{"merchantName":"Cafe Montreal","receiptDate":"2026-11-28","currency":"cad","totalAmount":18.5}"""
+        val draftCad = ReceiptJsonParser.parse(validOutsideCatalog, fallbackDate = "2026-11-28").getOrThrow()
+        assertEquals("CAD", draftCad.currency)
+
+        val validCatalog = """{"merchantName":"Super UY","receiptDate":"2026-11-28","currency":"uyu","totalAmount":500.0}"""
+        val draftUyu = ReceiptJsonParser.parse(validCatalog, fallbackDate = "2026-11-28").getOrThrow()
+        assertEquals("UYU", draftUyu.currency)
+
+        val nonIso = """{"merchantName":"Tienda","receiptDate":"2026-11-28","currency":"PESOS","totalAmount":50.0}"""
+        val draftFallback = ReceiptJsonParser.parse(nonIso, fallbackDate = "2026-11-28").getOrThrow()
+        assertEquals("USD", draftFallback.currency)
+    }
 }

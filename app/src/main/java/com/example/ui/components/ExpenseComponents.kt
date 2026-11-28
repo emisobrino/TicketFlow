@@ -52,7 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.model.CategoryBreakdown
+import com.example.data.model.CurrencyCatalog
+import com.example.data.model.CurrencySummary
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseSource
@@ -66,6 +67,7 @@ import com.example.ui.theme.HeroEmeraldMid
 fun HeroSummaryCard(
     summary: ExpenseSummary,
     monthLabel: String,
+    fallbackCurrency: String = CurrencyCatalog.DEFAULT_CURRENCY_CODE,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -83,34 +85,29 @@ fun HeroSummaryCard(
                 )
                 .padding(20.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            text = monthLabel.uppercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.78f)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = formatCurrency(summary.totalSpent, summary.primaryCurrency),
-                            style = MaterialTheme.typography.displaySmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = monthLabel.uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
                     Surface(
                         color = HeroAmberGlow.copy(alpha = 0.2f),
                         shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, HeroAmberGlow.copy(alpha = 0.55f))
                     ) {
+                        val badgeText = if (summary.hasMixedCurrencies) {
+                            "${summary.receiptCount} ${if (summary.receiptCount == 1) "recibo" else "recibos"} • ${summary.currencySummaries.size} monedas"
+                        } else {
+                            "${summary.receiptCount} ${if (summary.receiptCount == 1) "recibo" else "recibos"}"
+                        }
                         Text(
-                            text = "${summary.receiptCount} ${if (summary.receiptCount == 1) "recibo" else "recibos"}",
+                            text = badgeText,
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(0xFFFFE4A3),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -118,24 +115,121 @@ fun HeroSummaryCard(
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                when (summary.currencySummaries.size) {
+                    0 -> {
+                        Text(
+                            text = formatCurrencyWithCode(0.0, fallbackCurrency),
+                            style = MaterialTheme.typography.displaySmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            KpiSubMetric(
+                                label = "IVA / Impuestos",
+                                value = formatCurrencyWithCode(0.0, fallbackCurrency),
+                                accent = Color(0xFFFFD173),
+                                modifier = Modifier.weight(1f)
+                            )
+                            KpiSubMetric(
+                                label = "Deducibles",
+                                value = formatCurrencyWithCode(0.0, fallbackCurrency),
+                                accent = Color(0xFF8FF5C8),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    KpiSubMetric(
-                        label = "IVA / Impuestos",
-                        value = formatCurrency(summary.totalTax, summary.primaryCurrency),
-                        accent = Color(0xFFFFD173),
-                        modifier = Modifier.weight(1f)
-                    )
-                    KpiSubMetric(
-                        label = "Deducibles",
-                        value = formatCurrency(summary.deductibleTotal, summary.primaryCurrency),
-                        accent = Color(0xFF8FF5C8),
-                        modifier = Modifier.weight(1f)
-                    )
+                    1 -> {
+                        val single = summary.currencySummaries.first()
+                        Text(
+                            text = formatCurrencyWithCode(single.totalSpent, single.currency),
+                            style = MaterialTheme.typography.displaySmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("hero_currency_total_${single.currency}")
+                        )
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            KpiSubMetric(
+                                label = "IVA / Impuestos",
+                                value = formatCurrencyWithCode(single.totalTax, single.currency),
+                                accent = Color(0xFFFFD173),
+                                modifier = Modifier.weight(1f)
+                            )
+                            KpiSubMetric(
+                                label = "Deducibles",
+                                value = formatCurrencyWithCode(single.deductibleTotal, single.currency),
+                                accent = Color(0xFF8FF5C8),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    else -> {
+                        Text(
+                            text = "Totales separados por moneda",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                        summary.currencySummaries.forEachIndexed { index, cs ->
+                            if (index > 0) {
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("hero_currency_group_${cs.currency}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = formatCurrencyWithCode(cs.totalSpent, cs.currency),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "${cs.receiptCount} ${if (cs.receiptCount == 1) "recibo" else "recibos"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.78f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    KpiSubMetric(
+                                        label = "IVA (${cs.currency})",
+                                        value = formatCurrencyWithCode(cs.totalTax, cs.currency),
+                                        accent = Color(0xFFFFD173),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    KpiSubMetric(
+                                        label = "Deducibles (${cs.currency})",
+                                        value = formatCurrencyWithCode(cs.deductibleTotal, cs.currency),
+                                        accent = Color(0xFF8FF5C8),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -158,7 +252,8 @@ private fun KpiSubMetric(
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = accent,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -168,8 +263,7 @@ private fun KpiSubMetric(
 
 @Composable
 fun CategoryBreakdownCard(
-    categories: List<CategoryBreakdown>,
-    currency: String,
+    currencySummaries: List<CurrencySummary>,
     selectedCategory: ExpenseCategory?,
     onCategoryClick: (ExpenseCategory) -> Unit,
     modifier: Modifier = Modifier
@@ -202,57 +296,70 @@ fun CategoryBreakdownCard(
                 }
             }
 
-            categories.forEach { item ->
-                val isSelected = selectedCategory == item.category
-                val accent = item.category.accentColor()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                            else Color.Transparent
-                        )
-                        .clickable { onCategoryClick(item.category) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = item.category.icon(),
-                                contentDescription = item.category.labelEs,
-                                tint = accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "${item.category.labelEs} (${item.count})",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
-                        Text(
-                            text = formatCurrency(item.totalAmount, currency),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { item.fraction },
+            currencySummaries.filter { it.categories.isNotEmpty() }.forEachIndexed { index, cs ->
+                if (index > 0) {
+                    HorizontalDivider()
+                }
+                if (currencySummaries.size > 1) {
+                    Text(
+                        text = "${cs.currency} • ${CurrencyCatalog.displayName(cs.currency)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("category_currency_header_${cs.currency}")
+                    )
+                }
+                cs.categories.forEach { item ->
+                    val isSelected = selectedCategory == item.category
+                    val accent = item.category.accentColor()
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(50)),
-                        color = accent,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
+                            .clip(MaterialTheme.shapes.small)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                else Color.Transparent
+                            )
+                            .clickable { onCategoryClick(item.category) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = item.category.icon(),
+                                    contentDescription = item.category.labelEs,
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "${item.category.labelEs} (${item.count})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                            Text(
+                                text = formatCurrencyWithCode(item.totalAmount, cs.currency),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { item.fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = accent,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -376,14 +483,14 @@ fun ExpenseListItemCard(
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = formatCurrency(expense.totalAmount, expense.currency),
+                    text = formatCurrencyWithCode(expense.totalAmount, expense.currency),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (expense.taxAmount > 0.0) {
                     Text(
-                        text = "IVA ${formatCurrency(expense.taxAmount, expense.currency)}",
+                        text = "IVA ${formatCurrencyWithCode(expense.taxAmount, expense.currency)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
@@ -526,7 +633,7 @@ fun ExpenseDetailContent(
                 )
             }
             Text(
-                text = formatCurrency(expense.totalAmount, expense.currency),
+                text = formatCurrencyWithCode(expense.totalAmount, expense.currency),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -542,8 +649,8 @@ fun ExpenseDetailContent(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                DetailRow("Subtotal", formatCurrency(expense.subtotalAmount, expense.currency))
-                DetailRow("IVA / Impuestos", formatCurrency(expense.taxAmount, expense.currency))
+                DetailRow("Subtotal", formatCurrencyWithCode(expense.subtotalAmount, expense.currency))
+                DetailRow("IVA / Impuestos", formatCurrencyWithCode(expense.taxAmount, expense.currency))
                 DetailRow("Deducible fiscal", if (expense.deductible) "Sí" else "No")
                 if (!expense.projectTag.isNullOrBlank()) {
                     DetailRow("Proyecto / Cliente", expense.projectTag)

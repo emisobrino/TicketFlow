@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseDraftInput
+import com.example.data.model.ExpenseSummary
+import com.example.data.model.ExportFilterSnapshot
 import com.example.data.model.SyncStatus
 import com.example.data.repository.ExpenseDataSupport
 import com.example.data.repository.ExpenseStore
@@ -115,4 +117,12 @@ class LocalExpenseRepository(
         expenses: List<Expense>,
         fileLabel: String
     ): Result<Uri> = ExpenseDataSupport.exportToCsv(context, expenses, fileLabel)
+
+    override suspend fun exportExpensesToPdf(
+        context: Context,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
+        fileLabel: String
+    ): Result<Uri> = ExpenseDataSupport.exportToPdf(context, expenses, summary, filters, fileLabel)
 }

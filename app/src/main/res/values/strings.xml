@@ -27,6 +27,14 @@
     <string name="action_edit">Editar</string>
     <string name="action_retry">Reintentar</string>
     <string name="action_export_csv">Exportar CSV</string>
+    <string name="action_export_pdf">Exportar PDF</string>
+    <string name="action_settings">Ajustes</string>
+    <string name="action_back">Volver</string>
+
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_reset_action">Restablecer preferencias</string>
+    <string name="settings_reset_title">¿Restablecer preferencias?</string>
+    <string name="settings_reset_message">Se volverá a USD, sin favoritas y formato CSV para esta sesión. Tus recibos y gastos no se eliminarán.</string>
 
     <string name="scan_sheet_title">Registrar nuevo gasto</string>
     <string name="scan_option_camera">Tomar foto del recibo</string>

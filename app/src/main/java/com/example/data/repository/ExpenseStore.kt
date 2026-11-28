@@ -7,6 +7,8 @@ import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.model.ExpenseSource
+import com.example.data.model.ExpenseSummary
+import com.example.data.model.ExportFilterSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +29,13 @@ interface ExpenseStore {
     suspend fun exportExpensesToCsv(
         context: Context,
         expenses: List<Expense>,
+        fileLabel: String
+    ): Result<Uri>
+    suspend fun exportExpensesToPdf(
+        context: Context,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
         fileLabel: String
     ): Result<Uri>
 }
@@ -143,6 +152,14 @@ object ExpenseDataSupport {
             Result.failure(e)
         }
     }
+
+    suspend fun exportToPdf(
+        context: Context,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
+        fileLabel: String
+    ): Result<Uri> = PdfReportExporter.exportToPdf(context, expenses, summary, filters, fileLabel)
 
     fun isValidIsoDate(value: String): Boolean {
         val trimmed = value.trim()

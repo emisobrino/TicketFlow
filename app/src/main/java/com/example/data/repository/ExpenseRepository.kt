@@ -10,6 +10,8 @@ import com.example.data.local.LocalExpenseEntity
 import com.example.data.local.TicketFlowDatabase
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseDraftInput
+import com.example.data.model.ExpenseSummary
+import com.example.data.model.ExportFilterSnapshot
 import com.example.data.model.SyncStatus
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -249,6 +251,14 @@ class ExpenseRepository(
         expenses: List<Expense>,
         fileLabel: String
     ): Result<Uri> = ExpenseDataSupport.exportToCsv(context, expenses, fileLabel)
+
+    override suspend fun exportExpensesToPdf(
+        context: Context,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
+        fileLabel: String
+    ): Result<Uri> = ExpenseDataSupport.exportToPdf(context, expenses, summary, filters, fileLabel)
 
     private suspend fun reconcileRemoteSnapshot(uid: String, remoteExpenses: List<Expense>) {
         syncMutex.withLock {

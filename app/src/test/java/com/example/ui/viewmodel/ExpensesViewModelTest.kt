@@ -4,7 +4,10 @@ import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.model.ExpenseSource
+import com.example.data.model.ExportFormat
 import com.example.data.model.SyncStatus
+import com.example.data.preferences.InMemoryUserPreferencesStore
+import com.example.data.preferences.UserPreferences
 import com.example.data.repository.ReceiptAiRepository
 import com.example.testutil.FakeExpenseStore
 import com.example.testutil.MainDispatcherRule
@@ -34,6 +37,7 @@ class ExpensesViewModelTest {
         merchant: String = "Ferreteria",
         total: Double = 100.0,
         tax: Double = 16.0,
+        currency: String = "USD",
         category: ExpenseCategory = ExpenseCategory.MATERIALS,
         monthKey: String = "2026-11",
         deductible: Boolean = true,
@@ -45,7 +49,7 @@ class ExpensesViewModelTest {
         totalAmount = total,
         taxAmount = tax,
         subtotalAmount = total - tax,
-        currency = "USD",
+        currency = currency,
         category = category.name,
         receiptDate = "$monthKey-15",
         monthKey = monthKey,
@@ -184,5 +188,145 @@ class ExpensesViewModelTest {
 
             collectorA.cancel()
             pendingA.cancel()
+        }
+
+    @Test
+    fun `UT-16 mixed currencies group totals, tax, deductibles, categories and ratios without conversion and respect filters`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeExpenseStore()
+            store.setExpenses(
+                listOf(
+                    sampleExpense(
+                        id = "usd_1",
+                        merchant = "Amazon",
+                        total = 100.0,
+                        tax = 10.0,
+                        currency = "USD",
+                        category = ExpenseCategory.TOOLS,
+                        monthKey = "2026-11",
+                        deductible = true
+                    ),
+                    sampleExpense(
+                        id = "uyu_1",
+                        merchant = "Tienda Montevideo",
+                        total = 100.0,
+                        tax = 22.0,
+                        currency = "UYU",
+                        category = ExpenseCategory.MEALS,
+                        monthKey = "2026-11",
+                        deductible = false
+                    ),
+                    sampleExpense(
+                        id = "uyu_2",
+                        merchant = "Ferreteria Sur",
+                        total = 300.0,
+                        tax = 66.0,
+                        currency = "UYU",
+                        category = ExpenseCategory.MATERIALS,
+                        monthKey = "2026-10",
+                        deductible = true
+                    )
+                )
+            )
+
+            val viewModel = ExpensesViewModel(store, ReceiptAiRepository(), "user_a")
+            val collector = backgroundScope.launch { viewModel.viewData.collect {} }
+            advanceUntilIdle()
+
+            val fullSummary = viewModel.viewData.value.summary
+            assertEquals(3, fullSummary.receiptCount)
+            assertTrue(fullSummary.hasMixedCurrencies)
+            assertEquals(2, fullSummary.currencySummaries.size)
+
+            val uyu = fullSummary.currencySummaries.first { it.currency == "UYU" }
+            assertEquals(400.0, uyu.totalSpent, 0.001)
+            assertEquals(88.0, uyu.totalTax, 0.001)
+            assertEquals(300.0, uyu.deductibleTotal, 0.001)
+            assertEquals(100.0, uyu.nonDeductibleTotal, 0.001)
+            assertEquals(0.75f, uyu.deductibleRatio, 0.001f)
+            assertEquals(2, uyu.categories.size)
+            assertEquals(0.75f, uyu.categories.first { it.category == ExpenseCategory.MATERIALS }.fraction, 0.001f)
+            assertEquals(0.25f, uyu.categories.first { it.category == ExpenseCategory.MEALS }.fraction, 0.001f)
+
+            val usd = fullSummary.currencySummaries.first { it.currency == "USD" }
+            assertEquals(100.0, usd.totalSpent, 0.001)
+            assertEquals(10.0, usd.totalTax, 0.001)
+            assertEquals(100.0, usd.deductibleTotal, 0.001)
+            assertEquals(1.0f, usd.deductibleRatio, 0.001f)
+            assertEquals(1.0f, usd.categories.single().fraction, 0.001f)
+
+            // Apply month filter -> only November receipts (100 USD and 100 UYU)
+            viewModel.setMonthFilter("2026-11")
+            advanceUntilIdle()
+            val novSummary = viewModel.viewData.value.summary
+            assertEquals(2, novSummary.receiptCount)
+            assertEquals(100.0, novSummary.currencySummaries.first { it.currency == "USD" }.totalSpent, 0.001)
+            assertEquals(100.0, novSummary.currencySummaries.first { it.currency == "UYU" }.totalSpent, 0.001)
+
+            // Apply deductible filter -> only 100 USD remains
+            viewModel.toggleOnlyDeductible()
+            advanceUntilIdle()
+            val dedSummary = viewModel.viewData.value.summary
+            assertEquals(1, dedSummary.receiptCount)
+            assertEquals(listOf("USD"), dedSummary.currencySummaries.map { it.currency })
+
+            collector.cancel()
+        }
+
+    @Test
+    fun `UT-17 default currency preference applies only to new manual drafts, preserves historical edit currency, and reset keeps expenses`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeExpenseStore()
+            val historicalExpense = sampleExpense(
+                id = "hist_cad",
+                merchant = "Toronto Hardware",
+                total = 85.0,
+                tax = 11.0,
+                currency = "CAD"
+            )
+            store.setExpenses(listOf(historicalExpense))
+
+            val prefsStore = InMemoryUserPreferencesStore(
+                mapOf(
+                    "uid_user_a" to UserPreferences(
+                        defaultCurrency = "UYU",
+                        favoriteCurrencies = setOf("UYU", "MXN"),
+                        preferredExportFormat = ExportFormat.PDF
+                    )
+                )
+            )
+
+            val viewModel = ExpensesViewModel(
+                repository = store,
+                aiRepository = ReceiptAiRepository(),
+                currentUserId = "user_a",
+                preferencesStore = prefsStore,
+                preferenceScopeKey = "uid_user_a"
+            )
+            val dataCollector = backgroundScope.launch { viewModel.viewData.collect {} }
+            val prefsCollector = backgroundScope.launch { viewModel.userPreferences.collect {} }
+            advanceUntilIdle()
+
+            // New manual draft applies defaultCurrency = UYU
+            viewModel.startManualDraft()
+            val manualReview = viewModel.scanState.value as ScanUiState.Reviewing
+            assertEquals("UYU", manualReview.draft.currency)
+
+            // Editing historical expense preserves outside-catalog currency = CAD
+            viewModel.startEditing(historicalExpense)
+            val editReview = viewModel.scanState.value as ScanUiState.Reviewing
+            assertEquals("CAD", editReview.draft.currency)
+
+            // Reset preferences restores defaults without deleting expenses
+            viewModel.resetPreferences()
+            advanceUntilIdle()
+            assertEquals("USD", viewModel.userPreferences.value.defaultCurrency)
+            assertTrue(viewModel.userPreferences.value.favoriteCurrencies.isEmpty())
+            assertEquals(ExportFormat.CSV, viewModel.userPreferences.value.preferredExportFormat)
+            assertEquals(1, viewModel.viewData.value.filteredExpenses.size)
+            assertEquals("CAD", viewModel.viewData.value.filteredExpenses.first().currency)
+
+            dataCollector.cancel()
+            prefsCollector.cancel()
         }
 }

@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import com.example.data.model.CurrencyCatalog
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.model.ExpenseSource
@@ -191,11 +192,12 @@ internal object ReceiptJsonParser {
         } else {
             fallbackDate
         }
-        val currency = json.optString("currency", "USD").trim().uppercase(Locale.US)
-            .replace(Regex("[^A-Z]"), "")
-            .ifBlank { "USD" }
-            .take(6)
-            .let { if (it.length < 3) "USD" else it }
+        val rawCurrency = CurrencyCatalog.normalizeCode(json.optString("currency", "USD"))
+        val currency = if (CurrencyCatalog.isValidIsoCurrencyCode(rawCurrency)) {
+            rawCurrency
+        } else {
+            CurrencyCatalog.DEFAULT_CURRENCY_CODE
+        }
 
         val total = sanitizeAmount(json.optDouble("totalAmount", 0.0))
         val tax = sanitizeAmount(json.optDouble("taxAmount", 0.0))

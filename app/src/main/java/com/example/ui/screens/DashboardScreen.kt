@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.CurrencyCatalog
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.ui.components.CategoryBreakdownCard
@@ -38,6 +39,7 @@ import com.example.ui.viewmodel.ExpensesUiState
 @Composable
 fun DashboardScreen(
     data: DashboardViewData,
+    fallbackCurrency: String = CurrencyCatalog.DEFAULT_CURRENCY_CODE,
     onSelectMonth: (String) -> Unit,
     onToggleCategory: (ExpenseCategory) -> Unit,
     onExpenseClick: (Expense) -> Unit,
@@ -107,15 +109,15 @@ fun DashboardScreen(
                 item {
                     HeroSummaryCard(
                         summary = data.summary,
-                        monthLabel = formatMonthLabel(data.filters.selectedMonthKey)
+                        monthLabel = formatMonthLabel(data.filters.selectedMonthKey),
+                        fallbackCurrency = fallbackCurrency
                     )
                 }
 
-                if (data.summary.categories.isNotEmpty()) {
+                if (data.summary.currencySummaries.any { it.categories.isNotEmpty() }) {
                     item {
                         CategoryBreakdownCard(
-                            categories = data.summary.categories,
-                            currency = data.summary.primaryCurrency,
+                            currencySummaries = data.summary.currencySummaries,
                             selectedCategory = data.filters.selectedCategory,
                             onCategoryClick = onToggleCategory
                         )

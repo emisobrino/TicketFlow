@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseDraftInput
+import com.example.data.model.ExpenseSummary
+import com.example.data.model.ExportFilterSnapshot
 import com.example.data.model.SyncStatus
 import com.example.data.repository.ExpenseDataSupport
 import com.example.data.repository.ExpenseStore
@@ -16,8 +18,18 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import androidx.core.content.FileProvider
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
+
+fun clearFileProviderCache() {
+    runCatching {
+        val field = FileProvider::class.java.getDeclaredField("sCache")
+        field.isAccessible = true
+        val cache = field.get(null) as? MutableMap<*, *>
+        cache?.clear()
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainDispatcherRule(
@@ -135,4 +147,12 @@ class FakeExpenseStore : ExpenseStore {
         expenses: List<Expense>,
         fileLabel: String
     ): Result<Uri> = Result.failure(UnsupportedOperationException("Fake CSV export"))
+
+    override suspend fun exportExpensesToPdf(
+        context: Context,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
+        fileLabel: String
+    ): Result<Uri> = Result.failure(UnsupportedOperationException("Fake PDF export"))
 }

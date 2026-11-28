@@ -42,15 +42,21 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -83,6 +89,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.model.CurrencyCatalog
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.repository.ExpenseDataSupport
@@ -95,6 +102,7 @@ import java.util.Locale
 @Composable
 fun ScanAndReviewSheet(
     scanState: ScanUiState,
+    favoriteCurrencies: Set<String> = emptySet(),
     onDismiss: () -> Unit,
     onImageSelected: (Uri) -> Unit,
     onStartManual: () -> Unit,
@@ -280,6 +288,7 @@ fun ScanAndReviewSheet(
                         previewUri = scanState.previewUri,
                         isEditing = scanState.editingExpenseId != null,
                         isSaving = false,
+                        favoriteCurrencies = favoriteCurrencies,
                         onSave = { updated ->
                             onSaveDraft(updated, scanState.editingExpenseId, scanState.previewUri)
                         }
@@ -451,13 +460,14 @@ private fun AnalyzingReceiptView(previewUri: Uri) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReceiptReviewForm(
     initialDraft: ExpenseDraftInput,
     previewUri: Uri?,
     isEditing: Boolean,
     isSaving: Boolean,
+    favoriteCurrencies: Set<String> = emptySet(),
     onSave: (ExpenseDraftInput) -> Unit
 ) {
     var merchantName by remember(initialDraft) { mutableStateOf(initialDraft.merchantName) }
@@ -476,7 +486,12 @@ internal fun ReceiptReviewForm(
             if (initialDraft.subtotalAmount > 0.0) String.format(Locale.US, "%.2f", initialDraft.subtotalAmount) else ""
         )
     }
-    var currency by remember(initialDraft) { mutableStateOf(initialDraft.currency) }
+    var currency by remember(initialDraft) {
+        mutableStateOf(
+            CurrencyCatalog.normalizeCode(initialDraft.currency)
+                .ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }
+        )
+    }
     var receiptDate by remember(initialDraft) { mutableStateOf(initialDraft.receiptDate) }
     var selectedCategory by remember(initialDraft) { mutableStateOf(initialDraft.category) }
     var projectTag by remember(initialDraft) { mutableStateOf(initialDraft.projectTag) }
@@ -559,7 +574,7 @@ internal fun ReceiptReviewForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier
-                    .weight(1.2f)
+                    .weight(1f)
                     .testTag("form_total_input")
             )
             OutlinedTextField(
@@ -572,16 +587,13 @@ internal fun ReceiptReviewForm(
                     .weight(1f)
                     .testTag("form_tax_input")
             )
-            OutlinedTextField(
-                value = currency,
-                onValueChange = { currency = it.uppercase(Locale.US).take(6) },
-                label = { Text("Moneda") },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(0.8f)
-                    .testTag("form_currency_input")
-            )
         }
+
+        CurrencyDropdownField(
+            selectedCurrency = currency,
+            favoriteCurrencies = favoriteCurrencies,
+            onCurrencySelected = { currency = it }
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -787,6 +799,119 @@ internal fun ReceiptReviewForm(
             Text(
                 text = if (isEditing) stringResource(R.string.action_update) else stringResource(R.string.action_save)
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CurrencyDropdownField(
+    selectedCurrency: String,
+    favoriteCurrencies: Set<String>,
+    onCurrencySelected: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val partitioned = remember(favoriteCurrencies, selectedCurrency) {
+        CurrencyCatalog.partitionForDropdown(favoriteCurrencies, selectedCurrency)
+    }
+    val selectedOption = CurrencyCatalog.findByCode(selectedCurrency)
+    val displayText = if (selectedOption != null) {
+        "${selectedOption.code} — ${selectedOption.nameEs}"
+    } else {
+        "$selectedCurrency — Código conservado"
+    }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = displayText,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Moneda") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            singleLine = true,
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth()
+                .testTag("form_currency_dropdown")
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            if (partitioned.outsideCatalogCode != null) {
+                val outsideCode = partitioned.outsideCatalogCode
+                Text(
+                    text = "Código actual",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+                DropdownMenuItem(
+                    text = { Text("$outsideCode — Código conservado") },
+                    onClick = {
+                        onCurrencySelected(outsideCode)
+                        expanded = false
+                    },
+                    modifier = Modifier.testTag("currency_option_$outsideCode")
+                )
+                HorizontalDivider()
+            }
+
+            if (partitioned.favorites.isNotEmpty()) {
+                Text(
+                    text = "Favoritas",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("currency_dropdown_favorites_header")
+                )
+                partitioned.favorites.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text("${option.code} — ${option.nameEs}") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            onCurrencySelected(option.code)
+                            expanded = false
+                        },
+                        modifier = Modifier.testTag("currency_option_${option.code}")
+                    )
+                }
+                HorizontalDivider()
+            }
+
+            if (partitioned.remainingAll.isNotEmpty()) {
+                Text(
+                    text = "Todas",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("currency_dropdown_all_header")
+                )
+                partitioned.remainingAll.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text("${option.code} — ${option.nameEs}") },
+                        onClick = {
+                            onCurrencySelected(option.code)
+                            expanded = false
+                        },
+                        modifier = Modifier.testTag("currency_option_${option.code}")
+                    )
+                }
+            }
         }
     }
 }

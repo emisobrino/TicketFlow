@@ -8,10 +8,10 @@ TicketFlow permite fotografiar tickets y comprobantes de compra, extraer automá
 
 ## Capturas de uso
 
-| Resumen financiero | Escaneo IA y revisión | Reportes y exportación CSV |
+| Resumen | Gastos y filtros | Reportes y balance fiscal |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/resumen_dashboard.jpg" alt="Panel de resumen en TicketFlow" width="260" /> | <img src="docs/screenshots/escaneo_ia_revision.jpg" alt="Revisión de recibo extraído con IA" width="260" /> | <img src="docs/screenshots/reportes_csv.jpg" alt="Balance fiscal y exportación CSV" width="260" /> |
-| **Resumen (`Resumen`)**: Totales por mes, IVA acumulado, monto deducible y desglose interactivo por categoría. | **Escáner IA (`Escanear`)**: Captura o galería con extracción automática y edición asistida antes de guardar. | **Reportes (`Reportes`)**: Proporción deducible, balance fiscal y descarga directa en archivo `.csv`. |
+| <img src="docs/screenshots/resumen.png" alt="Panel Resumen de TicketFlow en modo oscuro" width="260" /> | <img src="docs/screenshots/gastos.png" alt="Listado y filtros de Gastos en TicketFlow en modo oscuro" width="260" /> | <img src="docs/screenshots/reportes.png" alt="Reportes y balance fiscal de TicketFlow en modo oscuro" width="260" /> |
+| **Resumen (`Resumen`)**: Totales por moneda, IVA/impuestos, deducibles, modo de prueba local y acceso directo al escáner. | **Gastos (`Gastos`)**: Búsqueda por comercio, proyecto o categoría, filtros rápidos (*Solo deducibles* y categorías) y detalle de cada comprobante. | **Reportes (`Reportes`)**: Balance fiscal, proporción deducible, desglose por categoría y exportación contable en CSV o PDF. |
 
 ---
 

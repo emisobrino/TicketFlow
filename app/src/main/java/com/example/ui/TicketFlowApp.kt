@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +79,8 @@ import com.example.core.authStateFlow
 import com.example.core.signOutUser
 import com.example.data.local.LocalExpenseRepository
 import com.example.data.local.TicketFlowDatabase
+import com.example.data.model.ExportFormat
+import com.example.data.preferences.SharedPreferencesUserPreferencesStore
 import com.example.data.repository.ExpenseRepository
 import com.example.data.repository.ReceiptAiRepository
 import com.example.ui.components.ExpenseDetailContent
@@ -86,6 +89,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExpensesScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.ScanAndReviewSheet
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.viewmodel.ExpensesViewModel
 import com.example.ui.viewmodel.ScanUiState
 import com.google.firebase.Firebase
@@ -200,7 +204,12 @@ private fun AuthenticatedShell(
                 ExpensesViewModel(
                     repository = store,
                     aiRepository = ReceiptAiRepository(),
-                    currentUserId = session.userId
+                    currentUserId = session.userId,
+                    preferencesStore = SharedPreferencesUserPreferencesStore.getInstance(app),
+                    preferenceScopeKey = SharedPreferencesUserPreferencesStore.scopeKey(
+                        userId = session.userId,
+                        isLocalTest = session.isLocalTest
+                    )
                 )
             }
         }
@@ -211,9 +220,11 @@ private fun AuthenticatedShell(
     val selectedExpense by viewModel.selectedExpense.collectAsStateWithLifecycle()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(session.sessionKey) {
         if (!session.isLocalTest) {
@@ -227,7 +238,7 @@ private fun AuthenticatedShell(
         }
     }
 
-    if (currentTab != AppTab.DASHBOARD && selectedExpense == null) {
+    if (currentTab != AppTab.DASHBOARD && selectedExpense == null && !showSettings) {
         BackHandler {
             currentTab = AppTab.DASHBOARD
         }
@@ -290,6 +301,15 @@ private fun AuthenticatedShell(
                     },
                     actions = {
                         IconButton(
+                            onClick = { showSettings = true },
+                            modifier = Modifier.testTag("settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.action_settings)
+                            )
+                        }
+                        IconButton(
                             onClick = { showSignOutDialog = true },
                             modifier = Modifier.testTag("sign_out_button")
                         ) {
@@ -305,7 +325,7 @@ private fun AuthenticatedShell(
                 )
             },
             floatingActionButton = {
-                if (scanState is ScanUiState.Idle) {
+                if (scanState is ScanUiState.Idle && !showSettings) {
                     ExtendedFloatingActionButton(
                         onClick = viewModel::openScanPicker,
                         icon = { Icon(Icons.Rounded.CameraAlt, contentDescription = null) },
@@ -365,16 +385,18 @@ private fun AuthenticatedShell(
                     }
                 }
 
-                val onExportCsv: () -> Unit = {
-                    viewModel.exportCsv(context) { uri ->
+                val onExport: (ExportFormat) -> Unit = { format ->
+                    viewModel.exportExpenses(context, format) { uri, exportedFormat ->
+                        val subject = "Reporte ${exportedFormat.label} de gastos TicketFlow"
+                        val chooserTitle = "Compartir reporte ${exportedFormat.label}"
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/csv"
+                            type = exportedFormat.mimeType
                             putExtra(Intent.EXTRA_STREAM, uri)
-                            putExtra(Intent.EXTRA_SUBJECT, "Reporte de gastos TicketFlow")
+                            putExtra(Intent.EXTRA_SUBJECT, subject)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(
-                            Intent.createChooser(shareIntent, "Compartir reporte CSV")
+                            Intent.createChooser(shareIntent, chooserTitle)
                         )
                     }
                 }
@@ -432,6 +454,7 @@ private fun AuthenticatedShell(
                         when (currentTab) {
                             AppTab.DASHBOARD -> DashboardScreen(
                                 data = viewData,
+                                fallbackCurrency = userPreferences.defaultCurrency,
                                 onSelectMonth = viewModel::setMonthFilter,
                                 onToggleCategory = viewModel::toggleCategoryFilter,
                                 onExpenseClick = viewModel::selectExpense,
@@ -455,7 +478,8 @@ private fun AuthenticatedShell(
 
                             AppTab.REPORTS -> ReportsScreen(
                                 data = viewData,
-                                onExportCsv = onExportCsv,
+                                preferredExportFormat = userPreferences.preferredExportFormat,
+                                onExport = onExport,
                                 onScanClick = viewModel::openScanPicker
                             )
                         }
@@ -463,10 +487,28 @@ private fun AuthenticatedShell(
                 }
             }
         }
+
+        if (showSettings) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                SettingsScreen(
+                    sessionLabel = session.displayLabel,
+                    isLocalTest = session.isLocalTest,
+                    preferences = userPreferences,
+                    onSelectDefaultCurrency = viewModel::setDefaultCurrency,
+                    onToggleFavoriteCurrency = viewModel::toggleFavoriteCurrency,
+                    onSelectExportFormat = viewModel::setPreferredExportFormat,
+                    onResetPreferences = viewModel::resetPreferences,
+                    onBack = { showSettings = false }
+                )
+            }
+        }
     }
 
     val activeDetail = selectedExpense
-    if (activeDetail != null) {
+    if (activeDetail != null && !showSettings) {
         BoxWithConstraints {
             val isWide = maxWidth >= 600.dp
             if (!(isWide && currentTab == AppTab.EXPENSES)) {
@@ -486,6 +528,7 @@ private fun AuthenticatedShell(
 
     ScanAndReviewSheet(
         scanState = scanState,
+        favoriteCurrencies = userPreferences.favoriteCurrencies,
         onDismiss = viewModel::dismissScanSheet,
         onImageSelected = { uri -> viewModel.analyzeReceiptImage(context, uri) },
         onStartManual = viewModel::startManualDraft,

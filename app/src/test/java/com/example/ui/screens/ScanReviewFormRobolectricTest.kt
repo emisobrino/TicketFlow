@@ -14,14 +14,17 @@ import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.model.ExpenseSource
 import com.example.data.repository.ExpenseDataSupport
+import com.example.testutil.clearFileProviderCache
 import com.example.ui.theme.TicketFlowTheme
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +37,16 @@ class ScanReviewFormRobolectricTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Before
+    fun setUpFileProvider() {
+        clearFileProviderCache()
+    }
+
+    @After
+    fun tearDownFileProvider() {
+        clearFileProviderCache()
+    }
 
     private fun emptyManualDraft() = ExpenseDraftInput(
         merchantName = "",
@@ -107,7 +120,7 @@ class ScanReviewFormRobolectricTest {
         )
 
         val uriResult = ExpenseDataSupport.exportToCsv(context, expenses, "2026-11")
-        assertTrue(uriResult.isSuccess)
+        assertTrue("CSV export failed: ${uriResult.exceptionOrNull()?.stackTraceToString()}", uriResult.isSuccess)
         val csvContent = context.contentResolver.openInputStream(uriResult.getOrThrow())!!
             .bufferedReader(Charsets.UTF_8)
             .use { it.readText() }

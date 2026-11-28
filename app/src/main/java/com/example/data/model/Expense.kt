@@ -101,16 +101,45 @@ data class ExpenseDraftInput(
 
 data class CategoryBreakdown(
     val category: ExpenseCategory,
+    val currency: String = CurrencyCatalog.DEFAULT_CURRENCY_CODE,
     val totalAmount: Double,
     val count: Int,
     val fraction: Float
 )
 
-data class ExpenseSummary(
-    val totalSpent: Double = 0.0,
-    val totalTax: Double = 0.0,
-    val deductibleTotal: Double = 0.0,
-    val receiptCount: Int = 0,
-    val primaryCurrency: String = "USD",
-    val categories: List<CategoryBreakdown> = emptyList()
+data class CurrencySummary(
+    val currency: String,
+    val totalSpent: Double,
+    val totalTax: Double,
+    val deductibleTotal: Double,
+    val nonDeductibleTotal: Double,
+    val deductibleRatio: Float,
+    val receiptCount: Int,
+    val categories: List<CategoryBreakdown>
 )
+
+data class ExpenseSummary(
+    val receiptCount: Int = 0,
+    val currencySummaries: List<CurrencySummary> = emptyList()
+) {
+    val hasMixedCurrencies: Boolean
+        get() = currencySummaries.size > 1
+
+    val primarySummary: CurrencySummary?
+        get() = currencySummaries.firstOrNull()
+
+    val primaryCurrency: String
+        get() = primarySummary?.currency ?: CurrencyCatalog.DEFAULT_CURRENCY_CODE
+
+    val totalSpent: Double
+        get() = primarySummary?.totalSpent ?: 0.0
+
+    val totalTax: Double
+        get() = primarySummary?.totalTax ?: 0.0
+
+    val deductibleTotal: Double
+        get() = primarySummary?.deductibleTotal ?: 0.0
+
+    val categories: List<CategoryBreakdown>
+        get() = primarySummary?.categories.orEmpty()
+}

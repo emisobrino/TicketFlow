@@ -26,6 +26,16 @@ fun formatCurrency(amount: Double, currencyCode: String = "USD"): String {
     }
 }
 
+fun formatCurrencyWithCode(amount: Double, currencyCode: String = "USD"): String {
+    val normalized = currencyCode.trim().uppercase(Locale.US).ifBlank { "USD" }
+    val formatted = formatCurrency(amount, normalized)
+    return if (formatted.contains(normalized, ignoreCase = true)) {
+        formatted
+    } else {
+        "$formatted $normalized"
+    }
+}
+
 fun formatMonthLabel(monthKey: String): String {
     if (monthKey == "ALL") return "Todo el historial"
     return try {
