@@ -123,19 +123,19 @@ fun AuthScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
-                    color = Color(0xFF062C1E),
+                    color = Color(0xFF012A1A),
                     shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(6.dp)
+                        modifier = Modifier.padding(2.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ticketflow_logo),
                             contentDescription = "TicketFlow",
-                            contentScale = ContentScale.Fit,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
