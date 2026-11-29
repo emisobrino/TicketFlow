@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -64,7 +63,6 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.attemptAutoSignIn
 import com.example.core.onGoogleSignInClicked
-import com.example.ui.theme.HeroAmberGlow
 import com.example.ui.theme.HeroEmeraldDeep
 
 @Composable
@@ -125,16 +123,20 @@ fun AuthScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
-                    color = HeroAmberGlow,
+                    color = Color(0xFF062C1E),
                     shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                     modifier = Modifier.size(40.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.ReceiptLong,
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(6.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ticketflow_logo),
                             contentDescription = "TicketFlow",
-                            tint = HeroEmeraldDeep,
-                            modifier = Modifier.size(24.dp)
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -16,6 +17,7 @@ import com.example.data.model.ExpenseSource
 import com.example.data.repository.ExpenseDataSupport
 import com.example.testutil.clearFileProviderCache
 import com.example.ui.theme.TicketFlowTheme
+import com.example.ui.viewmodel.ScanUiState
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import kotlinx.coroutines.test.runTest
@@ -159,5 +161,74 @@ class ScanReviewFormRobolectricTest {
         composeRule.onNodeWithTag("local_test_login_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(localLoginTriggered)
+    }
+
+    @Test
+    fun `UT-29 PickingSource exposes PDF invoice option alongside camera, gallery, and manual entry`() {
+        composeRule.setContent {
+            TicketFlowTheme {
+                ScanAndReviewSheet(
+                    scanState = ScanUiState.PickingSource,
+                    onDismiss = {},
+                    onImageSelected = {},
+                    onStartManual = {},
+                    onSaveDraft = { _, _, _ -> }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("source_camera_button").assertExists()
+        composeRule.onNodeWithTag("source_gallery_button").assertExists()
+        composeRule.onNodeWithTag("source_pdf_button").assertExists()
+        composeRule.onNodeWithTag("source_manual_button").assertExists()
+        composeRule.onNodeWithText("Elegir factura PDF").assertExists()
+    }
+
+    @Test
+    fun `UT-30 IVA field starts empty without 0_00 default and Back action hides keyboard before dismissing sheet`() {
+        var savedDraft: ExpenseDraftInput? = null
+        composeRule.setContent {
+            TicketFlowTheme {
+                ReceiptReviewForm(
+                    initialDraft = emptyManualDraft(),
+                    previewUri = null,
+                    isEditing = false,
+                    isSaving = false,
+                    onSave = { savedDraft = it }
+                )
+            }
+        }
+
+        // IVA / Imp. does NOT prefill "0.00"; typing "21,50" enters cleanly without deleting a default
+        composeRule.onNodeWithTag("form_merchant_input").performTextInput("Distribuidora Sur")
+        composeRule.onNodeWithTag("form_total_input").performTextInput("121,50")
+        composeRule.onNodeWithTag("form_tax_input").performTextInput("21,50")
+        composeRule.onNodeWithTag("form_tax_input").assertTextContains("21,50")
+        composeRule.onNodeWithTag("form_save_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(21.50, savedDraft?.taxAmount ?: -1.0, 0.0001)
+        assertEquals(100.00, savedDraft?.subtotalAmount ?: -1.0, 0.0001)
+
+        // Back behavior: if IME is visible, hide keyboard ONLY and keep sheet open; when IME is hidden, dismiss sheet
+        var hideKeyboardCount = 0
+        var dismissCount = 0
+        resolveSheetBackAction(
+            isImeVisible = true,
+            isSaving = false,
+            onHideKeyboard = { hideKeyboardCount++ },
+            onDismissSheet = { dismissCount++ }
+        )
+        assertEquals(1, hideKeyboardCount)
+        assertEquals(0, dismissCount)
+
+        resolveSheetBackAction(
+            isImeVisible = false,
+            isSaving = false,
+            onHideKeyboard = { hideKeyboardCount++ },
+            onDismissSheet = { dismissCount++ }
+        )
+        assertEquals(1, hideKeyboardCount)
+        assertEquals(1, dismissCount)
     }
 }

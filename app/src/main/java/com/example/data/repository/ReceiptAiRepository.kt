@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
@@ -33,6 +34,63 @@ import kotlin.math.max
 private const val TAG = "ReceiptAiRepository"
 
 class ReceiptAiRepository {
+
+    companion object {
+        internal const val MAX_PDF_BYTES = 20 * 1024 * 1024 // Firebase AI Logic inline media limit (20 MB)
+
+        internal fun isPdfUri(context: Context, uri: Uri): Boolean {
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            if (mime.equals("application/pdf", ignoreCase = true)) return true
+
+            val pathOrUri = uri.toString().lowercase(Locale.US)
+            if (pathOrUri.endsWith(".pdf")) return true
+
+            return runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val header = ByteArray(5)
+                    val read = stream.read(header)
+                    read >= 4 &&
+                        header[0] == '%'.code.toByte() &&
+                        header[1] == 'P'.code.toByte() &&
+                        header[2] == 'D'.code.toByte() &&
+                        header[3] == 'F'.code.toByte()
+                } ?: false
+            }.getOrDefault(false)
+        }
+
+        internal fun readPdfBytesLimited(
+            context: Context,
+            uri: Uri,
+            maxBytes: Int = MAX_PDF_BYTES
+        ): Result<ByteArray> {
+            return try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    val output = ByteArrayOutputStream()
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) {
+                            return Result.failure(
+                                IllegalArgumentException("El archivo PDF supera el límite de 20 MB.")
+                            )
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                    output.toByteArray()
+                }
+                if (bytes == null || bytes.isEmpty()) {
+                    Result.failure(IllegalArgumentException("No se pudo leer el archivo PDF seleccionado."))
+                } else {
+                    Result.success(bytes)
+                }
+            } catch (e: Exception) {
+                Result.failure(IllegalArgumentException("No se pudo abrir la factura PDF seleccionada.", e))
+            }
+        }
+    }
 
     private val receiptSchema = Schema.obj(
         properties = mapOf(
@@ -100,29 +158,42 @@ class ReceiptAiRepository {
 
     suspend fun analyzeReceipt(context: Context, imageUri: Uri): Result<ExpenseDraftInput> {
         return try {
-            val bitmap = withContext(Dispatchers.IO) {
-                decodeScaledBitmap(context.applicationContext, imageUri)
-            } ?: return Result.failure(IllegalArgumentException("No se pudo abrir la imagen seleccionada."))
-
+            val appContext = context.applicationContext
+            val isPdf = withContext(Dispatchers.IO) { isPdfUri(appContext, imageUri) }
             val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val prompt = """
-                Analyze this receipt or invoice image carefully and extract all financial details into JSON.
+                Analyze this receipt or invoice document carefully and extract all financial details into JSON.
                 Rules:
                 - If the receipt date is partially illegible or missing, use $todayIso.
                 - Ensure receiptDate strictly follows YYYY-MM-DD.
-                - Infer the 3-letter currency code from symbols/country clues (e.g., MXN for RFC/IVA Mexico, ARS for Argentina, COP for Colombia, EUR for €, USD for $ in US). Default to USD if uncertain.
+                - Infer the 3-letter currency code from symbols/country clues (e.g., MXN for RFC/IVA Mexico, ARS for Argentina, COP for Colombia, EUR for €, USD for $ in US, UYU for Uruguay). Default to USD if uncertain.
                 - Ensure subtotalAmount + taxAmount roughly equals totalAmount, and all amounts are non-negative numbers.
                 - Categorize realistically for independent workers: MATERIALS (hardware/supplies), FUEL (gasoline), TOOLS (equipment), MEALS (food), TRANSPORT (tolls/parking/rides), SERVICES (utilities/software/repairs), OTHER.
                 - Write confidenceNote in Spanish (1 short sentence).
             """.trimIndent()
 
+            val requestContent = if (isPdf) {
+                val pdfBytes = withContext(Dispatchers.IO) {
+                    readPdfBytesLimited(appContext, imageUri)
+                }.getOrElse { error ->
+                    return Result.failure(error)
+                }
+                content {
+                    inlineData(pdfBytes, "application/pdf")
+                    text(prompt)
+                }
+            } else {
+                val bitmap = withContext(Dispatchers.IO) {
+                    decodeScaledBitmap(appContext, imageUri)
+                } ?: return Result.failure(IllegalArgumentException("No se pudo abrir la imagen seleccionada."))
+                content {
+                    image(bitmap)
+                    text(prompt)
+                }
+            }
+
             val response = withTimeout(60_000L) {
-                model.generateContent(
-                    content {
-                        image(bitmap)
-                        text(prompt)
-                    }
-                )
+                model.generateContent(requestContent)
             }
 
             val jsonText = response.text

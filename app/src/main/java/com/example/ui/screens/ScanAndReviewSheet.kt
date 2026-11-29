@@ -3,7 +3,10 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +18,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,15 +27,19 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,6 +49,7 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -58,6 +67,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -68,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -77,9 +88,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -87,14 +102,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.CurrencyCatalog
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.repository.ExpenseDataSupport
+import com.example.data.repository.ReceiptAiRepository
 import com.example.ui.theme.HeroAmberGlow
 import com.example.ui.viewmodel.ScanUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -146,14 +166,44 @@ fun ScanAndReviewSheet(
         }
     }
 
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImageSelected(uri)
+        }
+    }
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+        onDismissRequest = {
+            if (scanState !is ScanUiState.Saving) {
+                onDismiss()
+            }
+        },
+        sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false)
     ) {
+        val sheetView = LocalView.current
+        val density = LocalDensity.current
+        val imeBottom = WindowInsets.ime.getBottom(density)
+        val keyboardController = LocalSoftwareKeyboardController.current
+
+        BackHandler(enabled = true) {
+            val rootImeVisible = ViewCompat.getRootWindowInsets(sheetView)
+                ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            resolveSheetBackAction(
+                isImeVisible = imeBottom > 0 || rootImeVisible,
+                isSaving = scanState is ScanUiState.Saving,
+                onHideKeyboard = { keyboardController?.hide() },
+                onDismissSheet = onDismiss
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -219,6 +269,16 @@ fun ScanAndReviewSheet(
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
+                            }
+                        )
+                        SourceActionCard(
+                            icon = Icons.Rounded.PictureAsPdf,
+                            title = stringResource(R.string.scan_option_pdf),
+                            subtitle = stringResource(R.string.scan_option_pdf_desc),
+                            highlighted = false,
+                            testTag = "source_pdf_button",
+                            onClick = {
+                                pdfPickerLauncher.launch(arrayOf("application/pdf"))
                             }
                         )
                         SourceActionCard(
@@ -409,10 +469,9 @@ private fun AnalyzingReceiptView(previewUri: Uri) {
                 .clip(MaterialTheme.shapes.large)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            AsyncImage(
-                model = previewUri,
+            ReceiptPreviewMedia(
+                previewUri = previewUri,
                 contentDescription = "Vista previa del recibo",
-                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -478,7 +537,7 @@ internal fun ReceiptReviewForm(
     }
     var taxText by remember(initialDraft) {
         mutableStateOf(
-            if (initialDraft.taxAmount > 0.0) String.format(Locale.US, "%.2f", initialDraft.taxAmount) else "0.00"
+            if (initialDraft.taxAmount > 0.0) String.format(Locale.US, "%.2f", initialDraft.taxAmount) else ""
         )
     }
     var subtotalText by remember(initialDraft) {
@@ -515,10 +574,9 @@ internal fun ReceiptReviewForm(
         )
 
         if (previewUri != null) {
-            AsyncImage(
-                model = previewUri,
-                contentDescription = "Foto del recibo escaneado",
-                contentScale = ContentScale.Crop,
+            ReceiptPreviewMedia(
+                previewUri = previewUri,
+                contentDescription = "Vista previa del recibo escaneado",
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(120.dp)
@@ -571,6 +629,7 @@ internal fun ReceiptReviewForm(
                 value = totalText,
                 onValueChange = { totalText = it },
                 label = { Text("Total *") },
+                placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier
@@ -581,6 +640,7 @@ internal fun ReceiptReviewForm(
                 value = taxText,
                 onValueChange = { taxText = it },
                 label = { Text("IVA / Imp.") },
+                placeholder = { Text("0.00") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier
@@ -751,9 +811,13 @@ internal fun ReceiptReviewForm(
         Button(
             onClick = {
                 val parsedTotal = ExpenseDataSupport.parseDecimalAmount(totalText)
-                val parsedTax = ExpenseDataSupport.parseDecimalAmount(taxText) ?: 0.0
+                val parsedTax = if (taxText.isBlank()) {
+                    0.0
+                } else {
+                    ExpenseDataSupport.parseDecimalAmount(taxText)
+                }
                 val parsedSubtotal = ExpenseDataSupport.parseDecimalAmount(subtotalText)
-                    ?: ((parsedTotal ?: 0.0) - parsedTax).coerceAtLeast(0.0)
+                    ?: ((parsedTotal ?: 0.0) - (parsedTax ?: 0.0)).coerceAtLeast(0.0)
 
                 when {
                     merchantName.isBlank() -> {
@@ -762,7 +826,7 @@ internal fun ReceiptReviewForm(
                     parsedTotal == null || !parsedTotal.isFinite() || parsedTotal < 0.0 || parsedTotal > 10_000_000.0 -> {
                         validationError = "Ingresa un importe total válido."
                     }
-                    !parsedTax.isFinite() || parsedTax < 0.0 || parsedTax > 10_000_000.0 -> {
+                    parsedTax == null || !parsedTax.isFinite() || parsedTax < 0.0 || parsedTax > 10_000_000.0 -> {
                         validationError = "El impuesto no puede ser negativo."
                     }
                     !ExpenseDataSupport.isValidIsoDate(receiptDate) -> {
@@ -913,6 +977,139 @@ private fun CurrencyDropdownField(
                 }
             }
         }
+    }
+}
+
+internal fun resolveSheetBackAction(
+    isImeVisible: Boolean,
+    isSaving: Boolean,
+    onHideKeyboard: () -> Unit,
+    onDismissSheet: () -> Unit
+) {
+    when {
+        isImeVisible -> onHideKeyboard()
+        !isSaving -> onDismissSheet()
+    }
+}
+
+private sealed interface PreviewMediaResult {
+    data object Loading : PreviewMediaResult
+    data object ImageUri : PreviewMediaResult
+    data class PdfPreview(val bitmap: Bitmap?) : PreviewMediaResult
+}
+
+@Composable
+private fun ReceiptPreviewMedia(
+    previewUri: Uri,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val previewState by produceState<PreviewMediaResult>(
+        initialValue = PreviewMediaResult.Loading,
+        key1 = previewUri
+    ) {
+        value = withContext(Dispatchers.IO) {
+            if (ReceiptAiRepository.isPdfUri(context, previewUri)) {
+                PreviewMediaResult.PdfPreview(renderPdfFirstPage(context, previewUri))
+            } else {
+                PreviewMediaResult.ImageUri
+            }
+        }
+    }
+
+    when (val state = previewState) {
+        PreviewMediaResult.Loading,
+        PreviewMediaResult.ImageUri -> {
+            AsyncImage(
+                model = previewUri,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = modifier
+            )
+        }
+
+        is PreviewMediaResult.PdfPreview -> {
+            Box(
+                modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                if (state.bitmap != null) {
+                    Image(
+                        bitmap = state.bitmap.asImageBitmap(),
+                        contentDescription = contentDescription,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "Factura PDF",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "PDF",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun renderPdfFirstPage(context: Context, uri: Uri): Bitmap? {
+    return try {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                if (renderer.pageCount <= 0) return null
+                renderer.openPage(0).use { page ->
+                    val maxWidth = 960
+                    val scale = if (page.width > 0) (maxWidth.toFloat() / page.width).coerceAtMost(2f) else 1f
+                    val width = (page.width * scale).toInt().coerceAtLeast(1)
+                    val height = (page.height * scale).toInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    android.graphics.Canvas(bitmap).drawColor(android.graphics.Color.WHITE)
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bitmap
+                }
+            }
+        }
+    } catch (_: Exception) {
+        null
     }
 }
 

@@ -41,6 +41,8 @@
     <string name="scan_option_camera_desc">Usa la cámara para escanear un ticket físico</string>
     <string name="scan_option_gallery">Elegir imagen de galería</string>
     <string name="scan_option_gallery_desc">Selecciona una captura o foto existente</string>
+    <string name="scan_option_pdf">Elegir factura PDF</string>
+    <string name="scan_option_pdf_desc">Selecciona un comprobante o factura en formato PDF</string>
     <string name="scan_option_manual">Carga manual rápida</string>
     <string name="scan_option_manual_desc">Ingresa comercio, importe y categoría sin foto</string>
     <string name="scan_analyzing">Analizando recibo con IA...</string>

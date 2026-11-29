@@ -1,7 +1,11 @@
 package com.example.data.repository
 
+import android.content.Context
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseSource
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -109,5 +113,26 @@ class ReceiptJsonParserTest {
         val nonIso = """{"merchantName":"Tienda","receiptDate":"2026-11-28","currency":"PESOS","totalAmount":50.0}"""
         val draftFallback = ReceiptJsonParser.parse(nonIso, fallbackDate = "2026-11-28").getOrThrow()
         assertEquals("USD", draftFallback.currency)
+    }
+
+    @Test
+    fun `UT-28 ReceiptAiRepository detects PDF by extension or magic header and enforces size limit`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cacheDir = File(context.cacheDir, "pdf_test").apply { mkdirs() }
+
+        val magicPdfNoExt = File(cacheDir, "document_blob")
+        magicPdfNoExt.writeBytes("%PDF-1.4\n%fake-invoice".toByteArray(Charsets.UTF_8))
+        val magicUri = Uri.fromFile(magicPdfNoExt)
+        assertTrue(ReceiptAiRepository.isPdfUri(context, magicUri))
+
+        val readOk = ReceiptAiRepository.readPdfBytesLimited(context, magicUri, maxBytes = 1024)
+        assertTrue(readOk.isSuccess)
+
+        val readTooLarge = ReceiptAiRepository.readPdfBytesLimited(context, magicUri, maxBytes = 5)
+        assertTrue(readTooLarge.isFailure)
+
+        val jpgFile = File(cacheDir, "photo.jpg")
+        jpgFile.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))
+        assertFalse(ReceiptAiRepository.isPdfUri(context, Uri.fromFile(jpgFile)))
     }
 }
