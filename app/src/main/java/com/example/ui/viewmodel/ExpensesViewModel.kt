@@ -40,6 +40,7 @@ import java.math.RoundingMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val TAG = "ExpensesViewModel"
 
@@ -49,12 +50,44 @@ sealed interface ExpensesUiState {
     data class Error(val message: String) : ExpensesUiState
 }
 
+enum class DeductibleFilter(val labelEs: String) {
+    ALL("Todos"),
+    DEDUCTIBLE_ONLY("Deducibles"),
+    NON_DEDUCTIBLE_ONLY("No deducibles")
+}
+
+enum class ExpenseSortOrder(val labelEs: String) {
+    DATE_DESC("Más recientes"),
+    DATE_ASC("Más antiguos"),
+    AMOUNT_DESC("Mayor importe"),
+    AMOUNT_ASC("Menor importe")
+}
+
 data class ExpenseFilters(
     val selectedMonthKey: String = ALL_MONTHS_KEY,
-    val selectedCategory: ExpenseCategory? = null,
+    val selectedCategories: Set<ExpenseCategory> = emptySet(),
     val searchQuery: String = "",
-    val onlyDeductible: Boolean = false
+    val deductibleFilter: DeductibleFilter = DeductibleFilter.ALL,
+    val selectedCurrency: String? = null,
+    val selectedSource: ExpenseSource? = null,
+    val sortOrder: ExpenseSortOrder = ExpenseSortOrder.DATE_DESC
 ) {
+    val selectedCategory: ExpenseCategory?
+        get() = selectedCategories.singleOrNull()
+
+    val onlyDeductible: Boolean
+        get() = deductibleFilter == DeductibleFilter.DEDUCTIBLE_ONLY
+
+    val activeFilterCount: Int
+        get() = listOfNotNull(
+            selectedMonthKey.takeIf { it != ALL_MONTHS_KEY },
+            selectedCategories.takeIf { it.isNotEmpty() },
+            searchQuery.trim().takeIf { it.isNotEmpty() },
+            deductibleFilter.takeIf { it != DeductibleFilter.ALL },
+            selectedCurrency?.takeIf { it.isNotBlank() },
+            selectedSource
+        ).size + if (sortOrder != ExpenseSortOrder.DATE_DESC) 1 else 0
+
     companion object {
         const val ALL_MONTHS_KEY = "ALL"
     }
@@ -73,14 +106,53 @@ sealed interface ScanUiState {
     data class Error(val message: String, val previewUri: Uri? = null) : ScanUiState
 }
 
+data class MonthlySpendingLimitStatus(
+    val monthKey: String = "",
+    val currency: String = CurrencyCatalog.DEFAULT_CURRENCY_CODE,
+    val spentAmount: Double = 0.0,
+    val limitAmount: Double = UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT,
+    val otherCurrencyTotals: Map<String, Double> = emptyMap(),
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null
+) {
+    val progress: Float
+        get() = if (limitAmount > 0.0) (spentAmount / limitAmount).toFloat().coerceAtLeast(0f) else 0f
+
+    val clampedProgress: Float
+        get() = progress.coerceIn(0f, 1f)
+
+    val percentageUsed: Int
+        get() = if (limitAmount > 0.0) ((spentAmount / limitAmount) * 100.0).coerceAtLeast(0.0).roundToInt() else 0
+
+    val remainingAmount: Double
+        get() = (limitAmount - spentAmount).coerceAtLeast(0.0)
+
+    val exceededAmount: Double
+        get() = (spentAmount - limitAmount).coerceAtLeast(0.0)
+
+    val isExceeded: Boolean
+        get() = limitAmount > 0.0 && spentAmount > limitAmount
+
+    val isWarning: Boolean
+        get() = !isExceeded && progress >= 0.8f
+}
+
+private sealed interface CurrentMonthTotalsUiState {
+    data object Loading : CurrentMonthTotalsUiState
+    data class Success(val totalsByCurrency: Map<String, Double>) : CurrentMonthTotalsUiState
+    data class Error(val message: String) : CurrentMonthTotalsUiState
+}
+
 data class DashboardViewData(
     val uiState: ExpensesUiState,
     val filteredExpenses: List<Expense>,
     val availableMonths: List<String>,
+    val availableCurrencies: List<String> = emptyList(),
     val summary: ExpenseSummary,
     val filters: ExpenseFilters,
     val currentMonthKey: String = "",
-    val currentMonthSummary: ExpenseSummary = ExpenseSummary()
+    val currentMonthSummary: ExpenseSummary = ExpenseSummary(),
+    val spendingLimitStatus: MonthlySpendingLimitStatus = MonthlySpendingLimitStatus()
 )
 
 class ExpensesViewModel(
@@ -126,6 +198,30 @@ class ExpensesViewModel(
             initialValue = 0
         )
 
+    private val activeMonthKey: String = SimpleDateFormat("yyyy-MM", Locale.US).format(currentDateProvider())
+
+    private val currentMonthTotalsStream: StateFlow<CurrentMonthTotalsUiState> = repository
+        .observeCurrentMonthTotals(currentUserId, activeMonthKey)
+        .map<Map<String, Double>, CurrentMonthTotalsUiState> { CurrentMonthTotalsUiState.Success(it) }
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            Log.w(TAG, "Error observing current month totals from Firestore", rootError)
+            emit(
+                CurrentMonthTotalsUiState.Error(
+                    rootError.localizedMessage ?: "No se pudo calcular el gasto mensual desde Firestore."
+                )
+            )
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = CurrentMonthTotalsUiState.Loading
+        )
+
     private val expensesStream: StateFlow<ExpensesUiState> = repository.observeExpenses(currentUserId)
         .map<List<Expense>, ExpensesUiState> { ExpensesUiState.Success(it) }
         .catch { error ->
@@ -143,38 +239,103 @@ class ExpensesViewModel(
             initialValue = ExpensesUiState.Loading
         )
 
-    val viewData: StateFlow<DashboardViewData> = combine(expensesStream, _filters) { state, activeFilters ->
+    val viewData: StateFlow<DashboardViewData> = combine(
+        expensesStream,
+        _filters,
+        currentMonthTotalsStream,
+        userPreferences
+    ) { state, activeFilters, monthTotalsState, prefs ->
         val all = (state as? ExpensesUiState.Success)?.expenses.orEmpty()
         val availableMonths = all.mapNotNull { it.monthKey.takeIf { mk -> mk.length == 7 } }
             .distinct()
             .sortedDescending()
+        val availableCurrencies = all.map {
+            CurrencyCatalog.normalizeCode(it.currency).ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }
+        }.distinct().sorted()
 
-        val filtered = all.filter { expense ->
+        val filteredUnsorted = all.filter { expense ->
             val matchesMonth = activeFilters.selectedMonthKey == ExpenseFilters.ALL_MONTHS_KEY ||
                 expense.monthKey == activeFilters.selectedMonthKey
-            val matchesCat = activeFilters.selectedCategory == null ||
-                expense.parsedCategory == activeFilters.selectedCategory
-            val matchesDeductible = !activeFilters.onlyDeductible || expense.deductible
+            val matchesCat = activeFilters.selectedCategories.isEmpty() ||
+                expense.parsedCategory in activeFilters.selectedCategories
+            val matchesDeductible = when (activeFilters.deductibleFilter) {
+                DeductibleFilter.ALL -> true
+                DeductibleFilter.DEDUCTIBLE_ONLY -> expense.deductible
+                DeductibleFilter.NON_DEDUCTIBLE_ONLY -> !expense.deductible
+            }
+            val normalizedExpenseCurrency = CurrencyCatalog.normalizeCode(expense.currency)
+                .ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }
+            val matchesCurrency = activeFilters.selectedCurrency.isNullOrBlank() ||
+                normalizedExpenseCurrency.equals(activeFilters.selectedCurrency, ignoreCase = true)
+            val matchesSource = activeFilters.selectedSource == null ||
+                expense.parsedSource == activeFilters.selectedSource
             val query = activeFilters.searchQuery.trim()
             val matchesQuery = query.isEmpty() ||
                 expense.merchantName.contains(query, ignoreCase = true) ||
                 (expense.projectTag?.contains(query, ignoreCase = true) == true) ||
                 (expense.notes?.contains(query, ignoreCase = true) == true) ||
-                expense.parsedCategory.labelEs.contains(query, ignoreCase = true)
-            matchesMonth && matchesCat && matchesDeductible && matchesQuery
+                expense.parsedCategory.labelEs.contains(query, ignoreCase = true) ||
+                (expense.parsedCategory.examplesEs?.contains(query, ignoreCase = true) == true) ||
+                normalizedExpenseCurrency.contains(query, ignoreCase = true)
+            matchesMonth && matchesCat && matchesDeductible && matchesCurrency && matchesSource && matchesQuery
         }
 
-        val currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(currentDateProvider())
+        val filtered = when (activeFilters.sortOrder) {
+            ExpenseSortOrder.DATE_DESC -> filteredUnsorted.sortedByDescending { it.receiptDate }
+            ExpenseSortOrder.DATE_ASC -> filteredUnsorted.sortedBy { it.receiptDate }
+            ExpenseSortOrder.AMOUNT_DESC -> filteredUnsorted.sortedByDescending { it.totalAmount }
+            ExpenseSortOrder.AMOUNT_ASC -> filteredUnsorted.sortedBy { it.totalAmount }
+        }
+
+        val currentMonthKey = activeMonthKey
         val currentMonthSummary = buildSummary(all.filter { it.monthKey == currentMonthKey })
         val summary = buildSummary(filtered)
+
+        val trackedCurrency = CurrencyCatalog.normalizeCode(prefs.defaultCurrency)
+            .ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }
+        val spendingLimitStatus = when (monthTotalsState) {
+            CurrentMonthTotalsUiState.Loading -> MonthlySpendingLimitStatus(
+                monthKey = currentMonthKey,
+                currency = trackedCurrency,
+                spentAmount = 0.0,
+                limitAmount = prefs.monthlySpendingLimit,
+                isLoading = true
+            )
+            is CurrentMonthTotalsUiState.Error -> MonthlySpendingLimitStatus(
+                monthKey = currentMonthKey,
+                currency = trackedCurrency,
+                spentAmount = 0.0,
+                limitAmount = prefs.monthlySpendingLimit,
+                isLoading = false,
+                errorMessage = monthTotalsState.message
+            )
+            is CurrentMonthTotalsUiState.Success -> {
+                val spent = monthTotalsState.totalsByCurrency[trackedCurrency] ?: 0.0
+                val others = monthTotalsState.totalsByCurrency.filter { (code, amount) ->
+                    code != trackedCurrency && amount > 0.0
+                }
+                MonthlySpendingLimitStatus(
+                    monthKey = currentMonthKey,
+                    currency = trackedCurrency,
+                    spentAmount = spent,
+                    limitAmount = prefs.monthlySpendingLimit,
+                    otherCurrencyTotals = others,
+                    isLoading = false,
+                    errorMessage = null
+                )
+            }
+        }
+
         DashboardViewData(
             uiState = state,
             filteredExpenses = filtered,
             availableMonths = availableMonths,
+            availableCurrencies = availableCurrencies,
             summary = summary,
             filters = activeFilters,
             currentMonthKey = currentMonthKey,
-            currentMonthSummary = currentMonthSummary
+            currentMonthSummary = currentMonthSummary,
+            spendingLimitStatus = spendingLimitStatus
         )
     }.stateIn(
         scope = viewModelScope,
@@ -183,10 +344,17 @@ class ExpensesViewModel(
             uiState = ExpensesUiState.Loading,
             filteredExpenses = emptyList(),
             availableMonths = emptyList(),
+            availableCurrencies = emptyList(),
             summary = ExpenseSummary(),
             filters = ExpenseFilters(),
-            currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(currentDateProvider()),
-            currentMonthSummary = ExpenseSummary()
+            currentMonthKey = activeMonthKey,
+            currentMonthSummary = ExpenseSummary(),
+            spendingLimitStatus = MonthlySpendingLimitStatus(
+                monthKey = activeMonthKey,
+                currency = userPreferences.value.defaultCurrency,
+                limitAmount = userPreferences.value.monthlySpendingLimit,
+                isLoading = true
+            )
         )
     )
 
@@ -221,10 +389,17 @@ class ExpensesViewModel(
     }
 
     fun toggleCategoryFilter(category: ExpenseCategory?) {
-        val current = _filters.value.selectedCategory
-        _filters.value = _filters.value.copy(
-            selectedCategory = if (current == category) null else category
-        )
+        if (category == null) {
+            _filters.value = _filters.value.copy(selectedCategories = emptySet())
+            return
+        }
+        val current = _filters.value.selectedCategories
+        val next = if (category in current) current - category else current + category
+        _filters.value = _filters.value.copy(selectedCategories = next)
+    }
+
+    fun setCategoryFilters(categories: Set<ExpenseCategory>) {
+        _filters.value = _filters.value.copy(selectedCategories = categories)
     }
 
     fun setSearchQuery(query: String) {
@@ -232,7 +407,31 @@ class ExpensesViewModel(
     }
 
     fun toggleOnlyDeductible() {
-        _filters.value = _filters.value.copy(onlyDeductible = !_filters.value.onlyDeductible)
+        val next = if (_filters.value.deductibleFilter == DeductibleFilter.DEDUCTIBLE_ONLY) {
+            DeductibleFilter.ALL
+        } else {
+            DeductibleFilter.DEDUCTIBLE_ONLY
+        }
+        _filters.value = _filters.value.copy(deductibleFilter = next)
+    }
+
+    fun setDeductibleFilter(filter: DeductibleFilter) {
+        _filters.value = _filters.value.copy(deductibleFilter = filter)
+    }
+
+    fun setCurrencyFilter(currencyCode: String?) {
+        val normalized = currencyCode?.let(CurrencyCatalog::normalizeCode)?.takeIf { it.isNotBlank() }
+        val next = if (_filters.value.selectedCurrency == normalized) null else normalized
+        _filters.value = _filters.value.copy(selectedCurrency = next)
+    }
+
+    fun setSourceFilter(source: ExpenseSource?) {
+        val next = if (_filters.value.selectedSource == source) null else source
+        _filters.value = _filters.value.copy(selectedSource = next)
+    }
+
+    fun setSortOrder(order: ExpenseSortOrder) {
+        _filters.value = _filters.value.copy(sortOrder = order)
     }
 
     fun clearAllFilters() {
@@ -269,6 +468,17 @@ class ExpensesViewModel(
         }
     }
 
+    fun setMonthlySpendingLimit(limit: Double) {
+        if (!limit.isFinite() || limit <= 0.0 || limit > UserPreferences.MAX_MONTHLY_SPENDING_LIMIT) {
+            _events.tryEmit("Ingresa un límite mensual válido mayor a 0.")
+            return
+        }
+        viewModelScope.launch {
+            preferencesStore.setMonthlySpendingLimit(preferenceScopeKey, limit)
+            _events.tryEmit("Límite mensual actualizado")
+        }
+    }
+
     fun resetPreferences() {
         viewModelScope.launch {
             preferencesStore.resetPreferences(preferenceScopeKey)
@@ -288,7 +498,7 @@ class ExpensesViewModel(
                 taxAmount = 0.0,
                 subtotalAmount = 0.0,
                 currency = preferredCurrency,
-                category = ExpenseCategory.MATERIALS,
+                category = ExpenseCategory.OTHER,
                 receiptDate = today,
                 projectTag = "",
                 deductible = true,
@@ -397,6 +607,7 @@ class ExpensesViewModel(
     fun exportExpenses(
         context: Context,
         format: ExportFormat,
+        reportTitle: String = "Reporte Contable",
         onReady: (Uri, ExportFormat) -> Unit
     ) {
         val currentData = viewData.value
@@ -405,11 +616,8 @@ class ExpensesViewModel(
             return
         }
         viewModelScope.launch {
-            val label = if (currentData.filters.selectedMonthKey == ExpenseFilters.ALL_MONTHS_KEY) {
-                "completo"
-            } else {
-                currentData.filters.selectedMonthKey
-            }
+            val label = buildFileLabel(currentData.filters)
+            val snapshot = buildFilterSnapshot(currentData.filters, reportTitle)
             val result = when (format) {
                 ExportFormat.CSV -> repository.exportExpensesToCsv(
                     context = context,
@@ -420,12 +628,7 @@ class ExpensesViewModel(
                     context = context,
                     expenses = currentData.filteredExpenses,
                     summary = currentData.summary,
-                    filters = ExportFilterSnapshot(
-                        periodLabel = formatMonthLabel(currentData.filters.selectedMonthKey),
-                        categoryLabel = currentData.filters.selectedCategory?.labelEs,
-                        searchQuery = currentData.filters.searchQuery,
-                        onlyDeductible = currentData.filters.onlyDeductible
-                    ),
+                    filters = snapshot,
                     fileLabel = label
                 )
             }
@@ -441,6 +644,87 @@ class ExpensesViewModel(
                 }
             )
         }
+    }
+
+    fun saveReportLocally(
+        context: Context,
+        targetUri: Uri,
+        format: ExportFormat,
+        reportTitle: String = "Reporte Contable"
+    ) {
+        val currentData = viewData.value
+        if (currentData.filteredExpenses.isEmpty()) {
+            _events.tryEmit("No hay gastos en el filtro actual para guardar.")
+            return
+        }
+        viewModelScope.launch {
+            val snapshot = buildFilterSnapshot(currentData.filters, reportTitle)
+            val result = repository.saveReportToLocalUri(
+                context = context,
+                targetUri = targetUri,
+                format = format,
+                expenses = currentData.filteredExpenses,
+                summary = currentData.summary,
+                filters = snapshot
+            )
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Reporte ${format.label} guardado en el dispositivo")
+                },
+                onFailure = { error ->
+                    _events.tryEmit(error.localizedMessage ?: "No se pudo guardar el reporte localmente.")
+                }
+            )
+        }
+    }
+
+    fun suggestedReportFileName(format: ExportFormat): String {
+        val label = buildFileLabel(viewData.value.filters)
+        return "ticketflow_gastos_${label}.${format.extension}"
+    }
+
+    fun currentExportFilterSnapshot(reportTitle: String = "Reporte Contable"): ExportFilterSnapshot {
+        return buildFilterSnapshot(viewData.value.filters, reportTitle)
+    }
+
+    private fun buildFileLabel(filters: ExpenseFilters): String {
+        return if (filters.selectedMonthKey == ExpenseFilters.ALL_MONTHS_KEY) {
+            "completo"
+        } else {
+            filters.selectedMonthKey
+        }.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "todos" }
+    }
+
+    private fun buildFilterSnapshot(
+        filters: ExpenseFilters,
+        reportTitle: String
+    ): ExportFilterSnapshot {
+        val categoryLabel = if (filters.selectedCategories.isEmpty()) {
+            null
+        } else {
+            filters.selectedCategories.joinToString(", ") { it.labelEs }
+        }
+        val sourceLabel = when (filters.selectedSource) {
+            ExpenseSource.AI_SCAN -> "Escaneo IA"
+            ExpenseSource.MANUAL -> "Manual"
+            null -> null
+        }
+        val sortLabel = if (filters.sortOrder != ExpenseSortOrder.DATE_DESC) {
+            filters.sortOrder.labelEs
+        } else {
+            null
+        }
+        return ExportFilterSnapshot(
+            periodLabel = formatMonthLabel(filters.selectedMonthKey),
+            categoryLabel = categoryLabel,
+            searchQuery = filters.searchQuery,
+            onlyDeductible = filters.onlyDeductible,
+            reportTitle = reportTitle.trim().ifBlank { "Reporte Contable" },
+            deductibleLabel = filters.deductibleFilter.labelEs,
+            currencyLabel = filters.selectedCurrency,
+            sourceLabel = sourceLabel,
+            sortLabel = sortLabel
+        )
     }
 
     private fun buildSummary(expenses: List<Expense>): ExpenseSummary {

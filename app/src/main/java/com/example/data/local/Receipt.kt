@@ -13,7 +13,7 @@ data class Receipt(
     @ColumnInfo(name = "store_name")
     val storeName: String,
     val category: String,
-    val currency: String = "USD",
+    val currency: String = "UYU",
     val notes: String? = null,
     @ColumnInfo(name = "is_synced")
     val isSynced: Boolean = false,

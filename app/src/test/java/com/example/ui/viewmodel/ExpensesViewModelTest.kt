@@ -40,7 +40,7 @@ class ExpensesViewModelTest {
         total: Double = 100.0,
         tax: Double = 16.0,
         currency: String = "USD",
-        category: ExpenseCategory = ExpenseCategory.MATERIALS,
+        category: ExpenseCategory = ExpenseCategory.SERVICES,
         monthKey: String = "2026-11",
         deductible: Boolean = true,
         syncStatus: SyncStatus = SyncStatus.SYNCED
@@ -134,7 +134,7 @@ class ExpensesViewModelTest {
             val store = FakeExpenseStore()
             store.setExpenses(
                 listOf(
-                    sampleExpense("e1", total = 100.0, tax = 16.0, category = ExpenseCategory.MATERIALS, monthKey = "2026-11", deductible = true),
+                    sampleExpense("e1", total = 100.0, tax = 16.0, category = ExpenseCategory.SERVICES, monthKey = "2026-11", deductible = true),
                     sampleExpense("e2", total = 50.0, tax = 0.0, category = ExpenseCategory.MEALS, monthKey = "2026-11", deductible = false),
                     sampleExpense("e3", total = 200.0, tax = 32.0, category = ExpenseCategory.FUEL, monthKey = "2026-10", deductible = true)
                 )
@@ -224,7 +224,7 @@ class ExpensesViewModelTest {
                         total = 300.0,
                         tax = 66.0,
                         currency = "UYU",
-                        category = ExpenseCategory.MATERIALS,
+                        category = ExpenseCategory.SERVICES,
                         monthKey = "2026-10",
                         deductible = true
                     )
@@ -247,7 +247,7 @@ class ExpensesViewModelTest {
             assertEquals(100.0, uyu.nonDeductibleTotal, 0.001)
             assertEquals(0.75f, uyu.deductibleRatio, 0.001f)
             assertEquals(2, uyu.categories.size)
-            assertEquals(0.75f, uyu.categories.first { it.category == ExpenseCategory.MATERIALS }.fraction, 0.001f)
+            assertEquals(0.75f, uyu.categories.first { it.category == ExpenseCategory.SERVICES }.fraction, 0.001f)
             assertEquals(0.25f, uyu.categories.first { it.category == ExpenseCategory.MEALS }.fraction, 0.001f)
 
             val usd = fullSummary.currencySummaries.first { it.currency == "USD" }
@@ -291,7 +291,7 @@ class ExpensesViewModelTest {
             val prefsStore = InMemoryUserPreferencesStore(
                 mapOf(
                     "uid_user_a" to UserPreferences(
-                        defaultCurrency = "UYU",
+                        defaultCurrency = "MXN",
                         favoriteCurrencies = setOf("UYU", "MXN"),
                         preferredExportFormat = ExportFormat.PDF
                     )
@@ -309,20 +309,20 @@ class ExpensesViewModelTest {
             val prefsCollector = backgroundScope.launch { viewModel.userPreferences.collect {} }
             advanceUntilIdle()
 
-            // New manual draft applies defaultCurrency = UYU
+            // New manual draft applies defaultCurrency = MXN
             viewModel.startManualDraft()
             val manualReview = viewModel.scanState.value as ScanUiState.Reviewing
-            assertEquals("UYU", manualReview.draft.currency)
+            assertEquals("MXN", manualReview.draft.currency)
 
             // Editing historical expense preserves outside-catalog currency = CAD
             viewModel.startEditing(historicalExpense)
             val editReview = viewModel.scanState.value as ScanUiState.Reviewing
             assertEquals("CAD", editReview.draft.currency)
 
-            // Reset preferences restores defaults without deleting expenses
+            // Reset preferences restores default UYU without deleting expenses
             viewModel.resetPreferences()
             advanceUntilIdle()
-            assertEquals("USD", viewModel.userPreferences.value.defaultCurrency)
+            assertEquals("UYU", viewModel.userPreferences.value.defaultCurrency)
             assertTrue(viewModel.userPreferences.value.favoriteCurrencies.isEmpty())
             assertEquals(ExportFormat.CSV, viewModel.userPreferences.value.preferredExportFormat)
             assertEquals(1, viewModel.viewData.value.filteredExpenses.size)
@@ -342,7 +342,7 @@ class ExpensesViewModelTest {
                         id = "nov_mat",
                         total = 150.0,
                         currency = "USD",
-                        category = ExpenseCategory.MATERIALS,
+                        category = ExpenseCategory.SERVICES,
                         monthKey = "2026-11"
                     ),
                     sampleExpense(
@@ -390,7 +390,7 @@ class ExpensesViewModelTest {
             val usd = data.currentMonthSummary.currencySummaries.first { it.currency == "USD" }
             assertEquals(200.0, usd.totalSpent, 0.001)
             assertEquals(2, usd.categories.size)
-            assertEquals(ExpenseCategory.MATERIALS, usd.categories[0].category)
+            assertEquals(ExpenseCategory.SERVICES, usd.categories[0].category)
             assertEquals(0.75f, usd.categories[0].fraction, 0.001f)
             assertEquals(ExpenseCategory.FUEL, usd.categories[1].category)
             assertEquals(0.25f, usd.categories[1].fraction, 0.001f)
@@ -401,5 +401,177 @@ class ExpensesViewModelTest {
             assertEquals(1.0f, uyu.categories.single().fraction, 0.001f)
 
             collector.cancel()
+        }
+
+    @Test
+    fun `UT-33 expanded filters support multi-category, 3-way deductibility, currency, source, UTE Antel search, and sorting`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeExpenseStore()
+            store.setExpenses(
+                listOf(
+                    sampleExpense(
+                        id = "rent_1",
+                        merchant = "Inmobiliaria Centro",
+                        total = 25000.0,
+                        currency = "UYU",
+                        category = ExpenseCategory.RENT,
+                        deductible = false
+                    ).copy(source = ExpenseSource.MANUAL.name),
+                    sampleExpense(
+                        id = "ute_1",
+                        merchant = "Factura Mensual Energia",
+                        total = 3200.0,
+                        currency = "UYU",
+                        category = ExpenseCategory.SERVICES,
+                        deductible = true
+                    ).copy(source = ExpenseSource.AI_SCAN.name),
+                    sampleExpense(
+                        id = "tech_1",
+                        merchant = "Notebook Pro",
+                        total = 1200.0,
+                        currency = "USD",
+                        category = ExpenseCategory.TECHNOLOGY,
+                        deductible = true
+                    ).copy(source = ExpenseSource.AI_SCAN.name),
+                    sampleExpense(
+                        id = "card_1",
+                        merchant = "Resumen Visa",
+                        total = 450.0,
+                        currency = "USD",
+                        category = ExpenseCategory.CARD_PAYMENT,
+                        deductible = false
+                    ).copy(source = ExpenseSource.MANUAL.name)
+                )
+            )
+            val viewModel = ExpensesViewModel(store, ReceiptAiRepository(), "user_a")
+            val collector = backgroundScope.launch { viewModel.viewData.collect {} }
+            advanceUntilIdle()
+
+            // Available currencies collected dynamically
+            assertEquals(listOf("USD", "UYU"), viewModel.viewData.value.availableCurrencies)
+
+            // Multi-category toggle selects RENT and CARD_PAYMENT simultaneously
+            viewModel.toggleCategoryFilter(ExpenseCategory.RENT)
+            viewModel.toggleCategoryFilter(ExpenseCategory.CARD_PAYMENT)
+            advanceUntilIdle()
+            assertEquals(setOf("rent_1", "card_1"), viewModel.viewData.value.filteredExpenses.map { it.id }.toSet())
+
+            // Sort by amount ascending -> 450.0 before 25000.0
+            viewModel.setSortOrder(ExpenseSortOrder.AMOUNT_ASC)
+            advanceUntilIdle()
+            assertEquals(listOf("card_1", "rent_1"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Currency filter narrows to USD -> only card_1 remains
+            viewModel.setCurrencyFilter("USD")
+            advanceUntilIdle()
+            assertEquals(listOf("card_1"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Reset, then test NON_DEDUCTIBLE_ONLY + MANUAL source
+            viewModel.clearAllFilters()
+            viewModel.setDeductibleFilter(DeductibleFilter.NON_DEDUCTIBLE_ONLY)
+            viewModel.setSourceFilter(ExpenseSource.MANUAL)
+            viewModel.setSortOrder(ExpenseSortOrder.AMOUNT_DESC)
+            advanceUntilIdle()
+            assertEquals(listOf("rent_1", "card_1"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Search for "UTE" matches SERVICES via examplesEs
+            viewModel.clearAllFilters()
+            viewModel.setSearchQuery("UTE")
+            advanceUntilIdle()
+            assertEquals(listOf("ute_1"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Snapshot reflects custom title and active filters
+            val snapshot = viewModel.currentExportFilterSnapshot("Gastos UTE y Antel")
+            assertEquals("Gastos UTE y Antel", snapshot.reportTitle)
+            assertEquals("UTE", snapshot.searchQuery)
+            assertEquals("ticketflow_gastos_completo.pdf", viewModel.suggestedReportFileName(ExportFormat.PDF))
+
+            collector.cancel()
+        }
+
+    @Test
+    fun `UT-38 spendingLimitStatus computes current month Firestore totals, threshold states, and limit updates`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeExpenseStore()
+            store.setExpenses(
+                listOf(
+                    sampleExpense(
+                        id = "nov_uyu_1",
+                        total = 15_000.0,
+                        currency = "UYU",
+                        category = ExpenseCategory.RENT,
+                        monthKey = "2026-11"
+                    ),
+                    sampleExpense(
+                        id = "nov_uyu_2",
+                        total = 6_000.0,
+                        currency = "UYU",
+                        category = ExpenseCategory.SERVICES,
+                        monthKey = "2026-11"
+                    ),
+                    sampleExpense(
+                        id = "nov_usd_1",
+                        total = 120.0,
+                        currency = "USD",
+                        category = ExpenseCategory.TECHNOLOGY,
+                        monthKey = "2026-11"
+                    ),
+                    sampleExpense(
+                        id = "oct_uyu_old",
+                        total = 50_000.0,
+                        currency = "UYU",
+                        category = ExpenseCategory.TOOLS,
+                        monthKey = "2026-10"
+                    )
+                )
+            )
+            val fixedNow = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse("2026-11-28")!!
+            val prefsStore = InMemoryUserPreferencesStore()
+            val viewModel = ExpensesViewModel(
+                repository = store,
+                aiRepository = ReceiptAiRepository(),
+                currentUserId = "user_a",
+                preferencesStore = prefsStore,
+                preferenceScopeKey = "uid_user_a",
+                currentDateProvider = { fixedNow }
+            )
+            val collector = backgroundScope.launch { viewModel.viewData.collect {} }
+            val prefsCollector = backgroundScope.launch { viewModel.userPreferences.collect {} }
+            advanceUntilIdle()
+
+            // Switch dashboard filter to October — spendingLimitStatus must still reflect Nov 2026
+            viewModel.setMonthFilter("2026-10")
+            advanceUntilIdle()
+
+            val initial = viewModel.viewData.value.spendingLimitStatus
+            assertEquals("2026-11", initial.monthKey)
+            assertEquals("UYU", initial.currency)
+            assertEquals(21_000.0, initial.spentAmount, 0.001)
+            assertEquals(UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT, initial.limitAmount, 0.001)
+            assertEquals(84, initial.percentageUsed)
+            assertTrue(initial.isWarning)
+            assertEquals(4_000.0, initial.remainingAmount, 0.001)
+            assertEquals(mapOf("USD" to 120.0), initial.otherCurrencyTotals)
+
+            // Lower monthly limit below current spent -> exceeded state
+            viewModel.setMonthlySpendingLimit(20_000.0)
+            advanceUntilIdle()
+
+            val exceeded = viewModel.viewData.value.spendingLimitStatus
+            assertEquals(20_000.0, exceeded.limitAmount, 0.001)
+            assertTrue(exceeded.isExceeded)
+            assertEquals(105, exceeded.percentageUsed)
+            assertEquals(1_000.0, exceeded.exceededAmount, 0.001)
+            assertEquals(0.0, exceeded.remainingAmount, 0.001)
+
+            // Raise limit comfortably -> within budget state
+            viewModel.setMonthlySpendingLimit(40_000.0)
+            advanceUntilIdle()
+            val ok = viewModel.viewData.value.spendingLimitStatus
+            assertEquals(53, ok.percentageUsed)
+            assertTrue(!ok.isWarning && !ok.isExceeded)
+
+            collector.cancel()
+            prefsCollector.cancel()
         }
 }

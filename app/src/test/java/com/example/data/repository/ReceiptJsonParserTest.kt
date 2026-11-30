@@ -78,14 +78,14 @@ class ReceiptJsonParserTest {
         val draft = ReceiptJsonParser.parse(json, fallbackDate = "2026-11-28").getOrThrow()
         assertEquals("Comercio detectado", draft.merchantName)
         assertEquals("2026-11-28", draft.receiptDate)
-        assertEquals("USD", draft.currency)
+        assertEquals("UYU", draft.currency)
         assertEquals(0.0, draft.taxAmount, 0.001)
         assertEquals(25.0, draft.totalAmount, 0.001)
         assertEquals(25.0, draft.subtotalAmount, 0.001)
         assertEquals(ExpenseCategory.OTHER, draft.category)
         assertFalse(draft.deductible)
         assertEquals(25, draft.lineItemsSummary.size)
-        assertEquals("Item 1 • USD 0.00", draft.lineItemsSummary.first())
+        assertEquals("Item 1 • UYU 0.00", draft.lineItemsSummary.first())
         assertEquals(300, draft.confidenceNote?.length)
     }
 
@@ -112,7 +112,7 @@ class ReceiptJsonParserTest {
 
         val nonIso = """{"merchantName":"Tienda","receiptDate":"2026-11-28","currency":"PESOS","totalAmount":50.0}"""
         val draftFallback = ReceiptJsonParser.parse(nonIso, fallbackDate = "2026-11-28").getOrThrow()
-        assertEquals("USD", draftFallback.currency)
+        assertEquals("UYU", draftFallback.currency)
     }
 
     @Test
@@ -134,5 +134,31 @@ class ReceiptJsonParserTest {
         val jpgFile = File(cacheDir, "photo.jpg")
         jpgFile.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))
         assertFalse(ReceiptAiRepository.isPdfUri(context, Uri.fromFile(jpgFile)))
+    }
+
+    @Test
+    fun `UT-32 parses new expense categories including RENT, COMMON_EXPENSES, CLOTHING, TECHNOLOGY, CARD_PAYMENT`() {
+        val cases = listOf(
+            "RENT" to ExpenseCategory.RENT,
+            "COMMON_EXPENSES" to ExpenseCategory.COMMON_EXPENSES,
+            "CLOTHING" to ExpenseCategory.CLOTHING,
+            "TECHNOLOGY" to ExpenseCategory.TECHNOLOGY,
+            "CARD_PAYMENT" to ExpenseCategory.CARD_PAYMENT,
+            "SERVICES" to ExpenseCategory.SERVICES
+        )
+        cases.forEach { (raw, expected) ->
+            val json = """
+                {
+                  "merchantName": "Comercio $raw",
+                  "receiptDate": "2026-11-28",
+                  "currency": "UYU",
+                  "totalAmount": 1500.0,
+                  "category": "$raw",
+                  "deductible": false
+                }
+            """.trimIndent()
+            val draft = ReceiptJsonParser.parse(json, fallbackDate = "2026-11-28").getOrThrow()
+            assertEquals(expected, draft.category)
+        }
     }
 }

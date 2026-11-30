@@ -21,19 +21,42 @@ enum class SyncStatus {
     }
 }
 
-enum class ExpenseCategory(val labelEs: String) {
-    MATERIALS("Materiales"),
+enum class ExpenseCategory(
+    val labelEs: String,
+    val examplesEs: String? = null
+) {
     FUEL("Combustible"),
     TOOLS("Herramientas"),
     MEALS("Comida"),
     TRANSPORT("Transporte"),
-    SERVICES("Servicios"),
+    SERVICES("Servicios", "UTE, Antel, agua, internet"),
+    RENT("Alquiler"),
+    COMMON_EXPENSES("Gastos comunes"),
+    CLOTHING("Ropa"),
+    TECHNOLOGY("Tecnología"),
+    CARD_PAYMENT("Pago de tarjetas"),
     OTHER("Otros");
 
     companion object {
         fun fromRaw(raw: String?): ExpenseCategory {
             if (raw.isNullOrBlank()) return OTHER
-            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: OTHER
+            val normalized = raw.trim()
+            entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) }?.let { return it }
+            entries.firstOrNull { it.labelEs.equals(normalized, ignoreCase = true) }?.let { return it }
+
+            return when (normalized.lowercase()) {
+                "alquiler", "renta", "arrendamiento" -> RENT
+                "gastos comunes", "gastos_comunes", "expensas" -> COMMON_EXPENSES
+                "ropa", "indumentaria", "vestimenta" -> CLOTHING
+                "tecnologia", "tecnología", "tech", "electronica", "electrónica" -> TECHNOLOGY
+                "pago de tarjetas", "pago tarjetas", "pago_tarjetas", "tarjeta", "tarjetas" -> CARD_PAYMENT
+                "servicios", "ute", "antel", "ose", "internet", "energia", "energía" -> SERVICES
+                "combustible", "nafta", "gasolina" -> FUEL
+                "herramientas" -> TOOLS
+                "comida", "alimentacion", "alimentación" -> MEALS
+                "transporte", "movilidad" -> TRANSPORT
+                else -> OTHER
+            }
         }
     }
 }
@@ -59,7 +82,7 @@ data class Expense(
     val totalAmount: Double = 0.0,
     val taxAmount: Double = 0.0,
     val subtotalAmount: Double = 0.0,
-    val currency: String = "USD",
+    val currency: String = CurrencyCatalog.DEFAULT_CURRENCY_CODE,
     val category: String = ExpenseCategory.OTHER.name,
     val receiptDate: String = "",
     val monthKey: String = "",

@@ -1,14 +1,20 @@
 package com.example.ui.screens
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.CategoryBreakdown
 import com.example.data.model.CurrencySummary
@@ -25,11 +31,19 @@ import com.example.data.repository.PdfPageCanvas
 import com.example.data.repository.PdfReportExporter
 import com.example.testutil.clearFileProviderCache
 import com.example.ui.components.CategoryDonutChartCard
+import com.example.ui.components.MonthlySpendingLimitCard
 import com.example.ui.theme.TicketFlowTheme
 import com.example.ui.viewmodel.DashboardViewData
 import com.example.ui.viewmodel.ExpenseFilters
 import com.example.ui.viewmodel.ExpensesUiState
+import com.example.ui.viewmodel.MonthlySpendingLimitStatus
 import android.graphics.Paint
+import android.net.Uri
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import com.example.data.repository.ExpenseDataSupport
+import com.example.ui.viewmodel.DeductibleFilter
+import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -133,7 +147,7 @@ class CurrencyAndExportRobolectricTest {
                 taxAmount = 5.0,
                 subtotalAmount = 45.0,
                 currency = currency,
-                category = ExpenseCategory.MATERIALS.name,
+                category = ExpenseCategory.SERVICES.name,
                 receiptDate = "2026-11-28",
                 monthKey = "2026-11",
                 projectTag = "Obra $idx",
@@ -154,7 +168,7 @@ class CurrencyAndExportRobolectricTest {
                     nonDeductibleTotal = 0.0,
                     deductibleRatio = 1.0f,
                     receiptCount = 23,
-                    categories = listOf(CategoryBreakdown(ExpenseCategory.MATERIALS, "UYU", 1150.0, 23, 1.0f))
+                    categories = listOf(CategoryBreakdown(ExpenseCategory.SERVICES, "UYU", 1150.0, 23, 1.0f))
                 ),
                 CurrencySummary(
                     currency = "USD",
@@ -164,7 +178,7 @@ class CurrencyAndExportRobolectricTest {
                     nonDeductibleTotal = 0.0,
                     deductibleRatio = 1.0f,
                     receiptCount = 22,
-                    categories = listOf(CategoryBreakdown(ExpenseCategory.MATERIALS, "USD", 1100.0, 22, 1.0f))
+                    categories = listOf(CategoryBreakdown(ExpenseCategory.SERVICES, "USD", 1100.0, 22, 1.0f))
                 )
             )
         )
@@ -214,7 +228,7 @@ class CurrencyAndExportRobolectricTest {
             summary = summary,
             filters = ExportFilterSnapshot(
                 periodLabel = "Nov 2026",
-                categoryLabel = "Materiales",
+                categoryLabel = "Servicios",
                 onlyDeductible = true
             ),
             fileLabel = "2026-11",
@@ -235,7 +249,7 @@ class CurrencyAndExportRobolectricTest {
         assertTrue("Expected multiple pages for 45 expenses, got ${recordedPages.size}", recordedPages.size >= 2)
         val allLines = recordedPages.flatten()
         assertTrue(allLines.any { it.contains("Filtros aplicados") })
-        assertTrue(allLines.any { it.contains("Periodo: Nov 2026") && it.contains("Categoría: Materiales") })
+        assertTrue(allLines.any { it.contains("Periodo: Nov 2026") && it.contains("Categoría: Servicios") })
         assertTrue(allLines.any { it.contains("Totales por moneda (sin conversión)") })
         assertTrue(allLines.any { it.contains("UYU 1150.00") })
         assertTrue(allLines.any { it.contains("USD 1100.00") })
@@ -375,7 +389,7 @@ class CurrencyAndExportRobolectricTest {
                     deductibleRatio = 1.0f,
                     receiptCount = 2,
                     categories = listOf(
-                        CategoryBreakdown(ExpenseCategory.MATERIALS, "USD", 150.0, 1, 0.75f),
+                        CategoryBreakdown(ExpenseCategory.SERVICES, "USD", 150.0, 1, 0.75f),
                         CategoryBreakdown(ExpenseCategory.FUEL, "USD", 50.0, 1, 0.25f)
                     )
                 ),
@@ -396,12 +410,12 @@ class CurrencyAndExportRobolectricTest {
         val sampleExpense = Expense(
             id = "e1",
             userId = "u1",
-            merchantName = "Ferretería",
+            merchantName = "UTE Energia",
             totalAmount = 150.0,
             taxAmount = 15.0,
             subtotalAmount = 135.0,
             currency = "USD",
-            category = ExpenseCategory.MATERIALS.name,
+            category = ExpenseCategory.SERVICES.name,
             receiptDate = "2026-11-28",
             monthKey = "2026-11"
         )
@@ -437,16 +451,16 @@ class CurrencyAndExportRobolectricTest {
         composeRule.onNodeWithTag("current_month_donut_canvas").assertIsDisplayed()
 
         composeRule.onNodeWithTag("dashboard_list")
-            .performScrollToNode(hasTestTag("donut_legend_row_MATERIALS"))
-        composeRule.onNodeWithTag("donut_legend_row_MATERIALS").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("donut_legend_row_SERVICES"))
+        composeRule.onNodeWithTag("donut_legend_row_SERVICES").assertIsDisplayed()
         composeRule.onNodeWithTag("donut_legend_row_FUEL").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("75%").assertExists()
         composeRule.onNodeWithText("25%").assertExists()
 
         // Tap legend row toggles category filter
-        composeRule.onNodeWithTag("donut_legend_row_MATERIALS").performClick()
+        composeRule.onNodeWithTag("donut_legend_row_SERVICES").performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf(ExpenseCategory.MATERIALS), toggledCategories)
+        assertEquals(listOf(ExpenseCategory.SERVICES), toggledCategories)
 
         // Switch donut currency to UYU without mixing USD
         composeRule.onNodeWithTag("dashboard_list")
@@ -473,5 +487,338 @@ class CurrencyAndExportRobolectricTest {
         }
 
         composeRule.onNodeWithTag("current_month_donut_empty").assertIsDisplayed()
+    }
+
+    @Test
+    fun `UT-34 saveToLocalUri writes CSV and PDF directly to chosen local URI with custom title`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val outDir = File(context.cacheDir, "local_save_test").apply { mkdirs() }
+        val expense = Expense(
+            id = "loc_1",
+            userId = "u1",
+            merchantName = "UTE Energia",
+            totalAmount = 1450.0,
+            taxAmount = 260.0,
+            subtotalAmount = 1190.0,
+            currency = "UYU",
+            category = ExpenseCategory.SERVICES.name,
+            receiptDate = "2026-11-28",
+            monthKey = "2026-11",
+            deductible = true,
+            source = ExpenseSource.AI_SCAN.name
+        )
+        val summary = ExpenseSummary(
+            receiptCount = 1,
+            currencySummaries = listOf(
+                CurrencySummary(
+                    currency = "UYU",
+                    totalSpent = 1450.0,
+                    totalTax = 260.0,
+                    deductibleTotal = 1450.0,
+                    nonDeductibleTotal = 0.0,
+                    deductibleRatio = 1.0f,
+                    receiptCount = 1,
+                    categories = listOf(CategoryBreakdown(ExpenseCategory.SERVICES, "UYU", 1450.0, 1, 1.0f))
+                )
+            )
+        )
+        val snapshot = ExportFilterSnapshot(
+            periodLabel = "Nov 2026",
+            categoryLabel = "Servicios",
+            onlyDeductible = true,
+            reportTitle = "Informe Mensual UTE",
+            deductibleLabel = "Deducibles"
+        )
+
+        val csvFile = File(outDir, "reporte_local.csv")
+        val csvResult = ExpenseDataSupport.saveToLocalUri(
+            context = context,
+            targetUri = Uri.fromFile(csvFile),
+            format = ExportFormat.CSV,
+            expenses = listOf(expense),
+            summary = summary,
+            filters = snapshot
+        )
+        assertTrue(csvResult.isSuccess)
+        val csvText = csvFile.readText(Charsets.UTF_8)
+        assertTrue(csvText.contains("UTE Energia"))
+        assertTrue(csvText.contains("Servicios"))
+
+        val pdfFile = File(outDir, "reporte_local.pdf")
+        val recordedPdfText = mutableListOf<String>()
+        val pdfTarget = object : PdfDocumentTarget {
+            override fun startPage(width: Int, height: Int, pageNumber: Int): PdfPageCanvas {
+                return object : PdfPageCanvas {
+                    override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+                        recordedPdfText.add(text)
+                    }
+                    override fun drawLine(startX: Float, startY: Float, stopX: Float, stopY: Float, paint: Paint) = Unit
+                    override fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: Paint) = Unit
+                }
+            }
+            override fun finishPage() = Unit
+            override fun writeTo(out: OutputStream) {
+                val content = "%PDF-1.4\n" + recordedPdfText.joinToString("\n") + "\n%%EOF\n"
+                out.write(content.toByteArray(Charsets.UTF_8))
+            }
+            override fun close() = Unit
+        }
+        val pdfResult = ExpenseDataSupport.saveToLocalUriWithPdfTarget(
+            context = context,
+            targetUri = Uri.fromFile(pdfFile),
+            format = ExportFormat.PDF,
+            expenses = listOf(expense),
+            summary = summary,
+            filters = snapshot,
+            pdfTargetFactory = { pdfTarget }
+        )
+        assertTrue(
+            "Local PDF save failed: ${pdfResult.exceptionOrNull()?.stackTraceToString()}",
+            pdfResult.isSuccess
+        )
+        val writtenPdf = pdfFile.readBytes().decodeToString()
+        assertTrue(writtenPdf.startsWith("%PDF-"))
+        assertTrue(writtenPdf.contains("Informe Mensual UTE"))
+        assertTrue(writtenPdf.contains("UTE Energia"))
+    }
+
+    @Test
+    fun `UT-35 ReportsScreen previews report internally with editable title and saves locally, ExpensesScreen opens filters sheet`() {
+        val sample = Expense(
+            id = "rep_1",
+            userId = "u1",
+            merchantName = "Antel Fibra",
+            totalAmount = 1890.0,
+            taxAmount = 340.0,
+            subtotalAmount = 1550.0,
+            currency = "UYU",
+            category = ExpenseCategory.SERVICES.name,
+            receiptDate = "2026-11-28",
+            monthKey = "2026-11",
+            deductible = true
+        )
+        val data = DashboardViewData(
+            uiState = ExpensesUiState.Success(listOf(sample)),
+            filteredExpenses = listOf(sample),
+            availableMonths = listOf("2026-11"),
+            availableCurrencies = listOf("UYU"),
+            summary = ExpenseSummary(
+                receiptCount = 1,
+                currencySummaries = listOf(
+                    CurrencySummary(
+                        currency = "UYU",
+                        totalSpent = 1890.0,
+                        totalTax = 340.0,
+                        deductibleTotal = 1890.0,
+                        nonDeductibleTotal = 0.0,
+                        deductibleRatio = 1.0f,
+                        receiptCount = 1,
+                        categories = listOf(CategoryBreakdown(ExpenseCategory.SERVICES, "UYU", 1890.0, 1, 1.0f))
+                    )
+                )
+            ),
+            filters = ExpenseFilters()
+        )
+        val savedLocally = mutableListOf<Pair<ExportFormat, String>>()
+
+        composeRule.setContent {
+            TicketFlowTheme {
+                ReportsScreen(
+                    data = data,
+                    preferredExportFormat = ExportFormat.CSV,
+                    onExport = {},
+                    onSaveLocal = { format, title -> savedLocally.add(format to title) },
+                    onScanClick = {}
+                )
+            }
+        }
+
+        // Edit custom report title
+        composeRule.onNodeWithTag("report_title_input").performTextClearance()
+        composeRule.onNodeWithTag("report_title_input").performTextInput("Cierre Noviembre UTE")
+        composeRule.waitForIdle()
+
+        // Open internal report preview before exporting
+        composeRule.onNodeWithTag("preview_report_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("report_preview_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("preview_report_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("preview_structured_list")
+            .performScrollToNode(hasText("Antel Fibra"))
+        composeRule.onNodeWithText("Antel Fibra").assertIsDisplayed()
+
+        // Switch to raw CSV view inside preview
+        composeRule.onNodeWithTag("preview_mode_document").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("preview_csv_lines_list").assertIsDisplayed()
+
+        // Trigger local save directly from inside preview dialog
+        composeRule.onNodeWithTag("preview_save_local_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(ExportFormat.CSV to "Cierre Noviembre UTE"), savedLocally)
+    }
+
+    @Test
+    fun `UT-36 ExpensesScreen opens extended filters bottom sheet and triggers new category and deductibility filters`() {
+        val toggledCategories = mutableListOf<ExpenseCategory>()
+        val selectedDeductible = mutableListOf<DeductibleFilter>()
+        val sample = Expense(
+            id = "e_rent",
+            userId = "u1",
+            merchantName = "Alquiler Oficina",
+            totalAmount = 1200.0,
+            taxAmount = 0.0,
+            subtotalAmount = 1200.0,
+            currency = "USD",
+            category = ExpenseCategory.RENT.name,
+            receiptDate = "2026-11-28",
+            monthKey = "2026-11",
+            deductible = false
+        )
+        val data = DashboardViewData(
+            uiState = ExpensesUiState.Success(listOf(sample)),
+            filteredExpenses = listOf(sample),
+            availableMonths = listOf("2026-11"),
+            availableCurrencies = listOf("USD", "UYU"),
+            summary = ExpenseSummary(),
+            filters = ExpenseFilters()
+        )
+
+        composeRule.setContent {
+            TicketFlowTheme {
+                ExpensesScreen(
+                    data = data,
+                    selectedExpense = null,
+                    isWideLayout = false,
+                    onSearchChange = {},
+                    onToggleCategory = { toggledCategories.add(it) },
+                    onToggleDeductible = {},
+                    onSelectDeductibleFilter = { selectedDeductible.add(it) },
+                    onClearFilters = {},
+                    onExpenseClick = {},
+                    onEditExpense = {},
+                    onDeleteExpense = {},
+                    onScanClick = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("open_filters_sheet_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sheet_deductible_NON_DEDUCTIBLE_ONLY").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sheet_category_RENT").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sheet_category_CARD_PAYMENT").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(DeductibleFilter.NON_DEDUCTIBLE_ONLY), selectedDeductible)
+        assertEquals(listOf(ExpenseCategory.RENT, ExpenseCategory.CARD_PAYMENT), toggledCategories)
+    }
+
+    @Test
+    fun `UT-37 ReportsScreen renders Compartir PDF and Guardar local unclipped on 360dp compact phone width`() {
+        val sample = Expense(
+            id = "e_btn",
+            userId = "u1",
+            merchantName = "Antel",
+            totalAmount = 950.0,
+            taxAmount = 171.0,
+            subtotalAmount = 779.0,
+            currency = "UYU",
+            category = ExpenseCategory.SERVICES.name,
+            receiptDate = "2026-11-28",
+            monthKey = "2026-11",
+            deductible = true
+        )
+        val data = DashboardViewData(
+            uiState = ExpensesUiState.Success(listOf(sample)),
+            filteredExpenses = listOf(sample),
+            availableMonths = listOf("2026-11"),
+            availableCurrencies = listOf("UYU"),
+            summary = ExpenseSummary(
+                receiptCount = 1,
+                currencySummaries = listOf(
+                    CurrencySummary(
+                        currency = "UYU",
+                        totalSpent = 950.0,
+                        totalTax = 171.0,
+                        deductibleTotal = 950.0,
+                        nonDeductibleTotal = 0.0,
+                        deductibleRatio = 1.0f,
+                        receiptCount = 1,
+                        categories = listOf(CategoryBreakdown(ExpenseCategory.SERVICES, "UYU", 950.0, 1, 1.0f))
+                    )
+                )
+            ),
+            filters = ExpenseFilters()
+        )
+
+        composeRule.setContent {
+            TicketFlowTheme {
+                Box(modifier = Modifier.width(360.dp)) {
+                    ReportsScreen(
+                        data = data,
+                        preferredExportFormat = ExportFormat.PDF,
+                        onExport = {},
+                        onScanClick = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("preview_report_button")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("save_local_report_button")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("export_report_button")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithText("Compartir PDF").assertIsDisplayed()
+        composeRule.onNodeWithText("Guardar local").assertIsDisplayed()
+    }
+
+    @Test
+    fun `UT-39 MonthlySpendingLimitCard displays progress bar, exceeded state, and updates limit via dialog`() {
+        var updatedLimit: Double? = null
+        val statusState = androidx.compose.runtime.mutableStateOf(
+            MonthlySpendingLimitStatus(
+                monthKey = "2026-11",
+                currency = "UYU",
+                spentAmount = 30_000.0,
+                limitAmount = 25_000.0
+            )
+        )
+
+        composeRule.setContent {
+            TicketFlowTheme {
+                MonthlySpendingLimitCard(
+                    status = statusState.value,
+                    onUpdateLimit = { newLimit ->
+                        updatedLimit = newLimit
+                        statusState.value = statusState.value.copy(limitAmount = newLimit)
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("monthly_spending_limit_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("monthly_spending_limit_progress").assertIsDisplayed()
+        composeRule.onNodeWithText("120%").assertIsDisplayed()
+        composeRule.onNodeWithText("Límite superado").assertIsDisplayed()
+
+        // Edit limit via inline dialog
+        composeRule.onNodeWithTag("edit_monthly_limit_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("monthly_limit_input").performTextClearance()
+        composeRule.onNodeWithTag("monthly_limit_input").performTextInput("40000")
+        composeRule.onNodeWithTag("save_monthly_limit_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(40_000.0, updatedLimit ?: 0.0, 0.001)
+        composeRule.onNodeWithText("75%").assertIsDisplayed()
+        composeRule.onNodeWithText("En presupuesto").assertIsDisplayed()
     }
 }

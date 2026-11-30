@@ -15,10 +15,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -29,17 +35,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.ExpenseSource
 import com.example.ui.components.EmptyExpensesState
 import com.example.ui.components.ExpenseDetailContent
+import com.example.ui.components.ExpenseFiltersBottomSheet
 import com.example.ui.components.ExpenseListItemCard
+import com.example.ui.components.formatMonthLabel
 import com.example.ui.components.icon
 import com.example.ui.viewmodel.DashboardViewData
+import com.example.ui.viewmodel.DeductibleFilter
+import com.example.ui.viewmodel.ExpenseFilters
+import com.example.ui.viewmodel.ExpenseSortOrder
 import com.example.ui.viewmodel.ExpensesUiState
 
 @Composable
@@ -48,8 +64,14 @@ fun ExpensesScreen(
     selectedExpense: Expense?,
     isWideLayout: Boolean,
     onSearchChange: (String) -> Unit,
+    onSelectMonth: (String) -> Unit = {},
     onToggleCategory: (ExpenseCategory) -> Unit,
+    onClearCategories: () -> Unit = {},
     onToggleDeductible: () -> Unit,
+    onSelectDeductibleFilter: (DeductibleFilter) -> Unit = {},
+    onSelectCurrency: (String?) -> Unit = {},
+    onSelectSource: (ExpenseSource?) -> Unit = {},
+    onSelectSortOrder: (ExpenseSortOrder) -> Unit = {},
     onClearFilters: () -> Unit,
     onExpenseClick: (Expense) -> Unit,
     onEditExpense: (Expense) -> Unit,
@@ -57,18 +79,20 @@ fun ExpensesScreen(
     onScanClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showFiltersSheet by remember { mutableStateOf(false) }
+
     val listContent: @Composable (Modifier) -> Unit = { listModifier ->
         Column(modifier = listModifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(
                     value = data.filters.searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Buscar comercio, proyecto o categoría") },
+                    placeholder = { Text("Buscar comercio, proyecto, moneda o categoría") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (data.filters.searchQuery.isNotEmpty()) {
@@ -84,16 +108,64 @@ fun ExpensesScreen(
                         .testTag("expenses_search_input")
                 )
 
+                // Row 1: Extended filter controls (sheet trigger, period, deductibility, currency, source, sort)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val activeCount = data.filters.activeFilterCount
                     FilterChip(
-                        selected = data.filters.onlyDeductible,
-                        onClick = onToggleDeductible,
-                        label = { Text("Solo deducibles") },
+                        selected = activeCount > 0,
+                        onClick = { showFiltersSheet = true },
+                        label = {
+                            Text(if (activeCount > 0) "Filtros ($activeCount)" else "Más filtros")
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.FilterList,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("open_filters_sheet_button")
+                    )
+
+                    if (data.filters.selectedMonthKey != ExpenseFilters.ALL_MONTHS_KEY) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { showFiltersSheet = true },
+                            label = { Text(formatMonthLabel(data.filters.selectedMonthKey)) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            modifier = Modifier.testTag("filter_month_active_chip")
+                        )
+                    }
+
+                    FilterChip(
+                        selected = data.filters.deductibleFilter != DeductibleFilter.ALL,
+                        onClick = {
+                            val next = when (data.filters.deductibleFilter) {
+                                DeductibleFilter.ALL -> DeductibleFilter.DEDUCTIBLE_ONLY
+                                DeductibleFilter.DEDUCTIBLE_ONLY -> DeductibleFilter.NON_DEDUCTIBLE_ONLY
+                                DeductibleFilter.NON_DEDUCTIBLE_ONLY -> DeductibleFilter.ALL
+                            }
+                            if (next == DeductibleFilter.DEDUCTIBLE_ONLY && data.filters.deductibleFilter == DeductibleFilter.ALL) {
+                                onToggleDeductible()
+                            } else {
+                                onSelectDeductibleFilter(next)
+                            }
+                        },
+                        label = {
+                            val label = when (data.filters.deductibleFilter) {
+                                DeductibleFilter.ALL -> "Solo deducibles"
+                                DeductibleFilter.DEDUCTIBLE_ONLY -> "Solo deducibles"
+                                DeductibleFilter.NON_DEDUCTIBLE_ONLY -> "No deducibles"
+                            }
+                            Text(label)
+                        },
                         leadingIcon = {
                             Icon(
                                 Icons.Rounded.CheckCircle,
@@ -104,9 +176,65 @@ fun ExpensesScreen(
                         modifier = Modifier.testTag("filter_deductible_chip")
                     )
 
+                    if (data.availableCurrencies.size > 1) {
+                        data.availableCurrencies.forEach { code ->
+                            FilterChip(
+                                selected = data.filters.selectedCurrency == code,
+                                onClick = { onSelectCurrency(code) },
+                                label = { Text(code) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                modifier = Modifier.testTag("filter_currency_$code")
+                            )
+                        }
+                    }
+
+                    FilterChip(
+                        selected = data.filters.selectedSource == ExpenseSource.AI_SCAN,
+                        onClick = { onSelectSource(ExpenseSource.AI_SCAN) },
+                        label = { Text("Escaneo IA") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.testTag("filter_source_AI_SCAN")
+                    )
+
+                    FilterChip(
+                        selected = data.filters.selectedSource == ExpenseSource.MANUAL,
+                        onClick = { onSelectSource(ExpenseSource.MANUAL) },
+                        label = { Text("Manual") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.testTag("filter_source_MANUAL")
+                    )
+
+                    FilterChip(
+                        selected = data.filters.sortOrder != ExpenseSortOrder.DATE_DESC,
+                        onClick = {
+                            val entries = ExpenseSortOrder.entries
+                            val nextIdx = (entries.indexOf(data.filters.sortOrder) + 1) % entries.size
+                            onSelectSortOrder(entries[nextIdx])
+                        },
+                        label = { Text(data.filters.sortOrder.labelEs) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.testTag("filter_sort_chip")
+                    )
+                }
+
+                // Row 2: Multi-select category chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     ExpenseCategory.entries.forEach { category ->
                         FilterChip(
-                            selected = data.filters.selectedCategory == category,
+                            selected = category in data.filters.selectedCategories,
                             onClick = { onToggleCategory(category) },
                             label = { Text(category.labelEs) },
                             leadingIcon = {
@@ -145,10 +273,7 @@ fun ExpensesScreen(
 
                 is ExpensesUiState.Success -> {
                     if (data.filteredExpenses.isEmpty()) {
-                        val hasFilters = data.filters.selectedCategory != null ||
-                            data.filters.onlyDeductible ||
-                            data.filters.searchQuery.isNotBlank() ||
-                            data.filters.selectedMonthKey != "ALL"
+                        val hasFilters = data.filters.activeFilterCount > 0
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -239,5 +364,22 @@ fun ExpensesScreen(
         }
     } else {
         listContent(modifier)
+    }
+
+    if (showFiltersSheet) {
+        ExpenseFiltersBottomSheet(
+            filters = data.filters,
+            availableMonths = data.availableMonths,
+            availableCurrencies = data.availableCurrencies,
+            onSelectMonth = onSelectMonth,
+            onToggleCategory = onToggleCategory,
+            onClearCategories = onClearCategories,
+            onSelectDeductible = onSelectDeductibleFilter,
+            onSelectCurrency = onSelectCurrency,
+            onSelectSource = onSelectSource,
+            onSelectSortOrder = onSelectSortOrder,
+            onClearAll = onClearFilters,
+            onDismiss = { showFiltersSheet = false }
+        )
     }
 }

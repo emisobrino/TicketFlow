@@ -2,6 +2,8 @@ package com.example.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -383,9 +385,44 @@ private fun AuthenticatedShell(
                     }
                 }
 
-                val onExport: (ExportFormat) -> Unit = { format ->
-                    viewModel.exportExpenses(context, format) { uri, exportedFormat ->
-                        val subject = "Reporte ${exportedFormat.label} de gastos TicketFlow"
+                var pendingSaveTitle by remember { mutableStateOf("Reporte Contable") }
+                val createPdfLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument(ExportFormat.PDF.mimeType)
+                ) { targetUri ->
+                    if (targetUri != null) {
+                        viewModel.saveReportLocally(
+                            context = context,
+                            targetUri = targetUri,
+                            format = ExportFormat.PDF,
+                            reportTitle = pendingSaveTitle
+                        )
+                    }
+                }
+                val createCsvLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument(ExportFormat.CSV.mimeType)
+                ) { targetUri ->
+                    if (targetUri != null) {
+                        viewModel.saveReportLocally(
+                            context = context,
+                            targetUri = targetUri,
+                            format = ExportFormat.CSV,
+                            reportTitle = pendingSaveTitle
+                        )
+                    }
+                }
+
+                val onSaveLocal: (ExportFormat, String) -> Unit = { format, title ->
+                    pendingSaveTitle = title
+                    val suggestedName = viewModel.suggestedReportFileName(format)
+                    when (format) {
+                        ExportFormat.PDF -> createPdfLauncher.launch(suggestedName)
+                        ExportFormat.CSV -> createCsvLauncher.launch(suggestedName)
+                    }
+                }
+
+                val onExportWithTitle: (ExportFormat, String) -> Unit = { format, title ->
+                    viewModel.exportExpenses(context, format, title) { uri, exportedFormat ->
+                        val subject = "${title.trim().ifBlank { "Reporte" }} (${exportedFormat.label}) — TicketFlow"
                         val chooserTitle = "Compartir reporte ${exportedFormat.label}"
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = exportedFormat.mimeType
@@ -455,9 +492,11 @@ private fun AuthenticatedShell(
                                 fallbackCurrency = userPreferences.defaultCurrency,
                                 onSelectMonth = viewModel::setMonthFilter,
                                 onToggleCategory = viewModel::toggleCategoryFilter,
+                                onClearFilters = viewModel::clearAllFilters,
                                 onExpenseClick = viewModel::selectExpense,
                                 onScanClick = viewModel::openScanPicker,
-                                onViewAllExpenses = { currentTab = AppTab.EXPENSES }
+                                onViewAllExpenses = { currentTab = AppTab.EXPENSES },
+                                onUpdateSpendingLimit = viewModel::setMonthlySpendingLimit
                             )
 
                             AppTab.EXPENSES -> ExpensesScreen(
@@ -465,8 +504,14 @@ private fun AuthenticatedShell(
                                 selectedExpense = selectedExpense,
                                 isWideLayout = isWideLayout,
                                 onSearchChange = viewModel::setSearchQuery,
+                                onSelectMonth = viewModel::setMonthFilter,
                                 onToggleCategory = viewModel::toggleCategoryFilter,
+                                onClearCategories = { viewModel.setCategoryFilters(emptySet()) },
                                 onToggleDeductible = viewModel::toggleOnlyDeductible,
+                                onSelectDeductibleFilter = viewModel::setDeductibleFilter,
+                                onSelectCurrency = viewModel::setCurrencyFilter,
+                                onSelectSource = viewModel::setSourceFilter,
+                                onSelectSortOrder = viewModel::setSortOrder,
                                 onClearFilters = viewModel::clearAllFilters,
                                 onExpenseClick = viewModel::selectExpense,
                                 onEditExpense = viewModel::startEditing,
@@ -477,7 +522,17 @@ private fun AuthenticatedShell(
                             AppTab.REPORTS -> ReportsScreen(
                                 data = viewData,
                                 preferredExportFormat = userPreferences.preferredExportFormat,
-                                onExport = onExport,
+                                onExport = { format -> onExportWithTitle(format, "Reporte Contable") },
+                                onExportWithTitle = onExportWithTitle,
+                                onSaveLocal = onSaveLocal,
+                                onSelectMonth = viewModel::setMonthFilter,
+                                onToggleCategory = viewModel::toggleCategoryFilter,
+                                onClearCategories = { viewModel.setCategoryFilters(emptySet()) },
+                                onSelectDeductibleFilter = viewModel::setDeductibleFilter,
+                                onSelectCurrency = viewModel::setCurrencyFilter,
+                                onSelectSource = viewModel::setSourceFilter,
+                                onSelectSortOrder = viewModel::setSortOrder,
+                                onClearFilters = viewModel::clearAllFilters,
                                 onScanClick = viewModel::openScanPicker
                             )
                         }

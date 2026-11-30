@@ -18,7 +18,7 @@ class ExpenseDataSupportTest {
         taxAmount: Double = 2.00,
         subtotalAmount: Double = 10.50,
         currency: String = "USD",
-        category: ExpenseCategory = ExpenseCategory.MATERIALS,
+        category: ExpenseCategory = ExpenseCategory.TOOLS,
         receiptDate: String = "2026-11-28",
         projectTag: String = "Obra Norte",
         deductible: Boolean = true,
@@ -83,7 +83,7 @@ class ExpenseDataSupportTest {
     @Test
     fun `UT-04 normalizes currency and enforces strict ISO calendar dates`() {
         val blankCurrency = ExpenseDataSupport.validateAndNormalize(baseDraft(currency = "   "))
-        assertEquals("USD", blankCurrency.currency)
+        assertEquals("UYU", blankCurrency.currency)
 
         val lowercaseCurrency = ExpenseDataSupport.validateAndNormalize(baseDraft(currency = " mxn "))
         assertEquals("MXN", lowercaseCurrency.currency)

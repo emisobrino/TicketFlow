@@ -52,7 +52,7 @@ private class AndroidPdfPageCanvas(
     }
 }
 
-private class AndroidPdfDocumentTarget : PdfDocumentTarget {
+internal class AndroidPdfDocumentTarget : PdfDocumentTarget {
     private val document = PdfDocument()
     private var currentPage: PdfDocument.Page? = null
 
@@ -76,7 +76,11 @@ private class AndroidPdfDocumentTarget : PdfDocumentTarget {
     }
 
     override fun close() {
-        document.close()
+        currentPage?.let { page ->
+            runCatching { document.finishPage(page) }
+            currentPage = null
+        }
+        runCatching { document.close() }
     }
 }
 
@@ -102,15 +106,13 @@ internal object PdfReportExporter {
             val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val pdfFile = File(exportsDir, "ticketflow_gastos_${safeLabel}.pdf")
 
-            val target = targetFactory()
-            try {
-                writeDocumentPages(target, expenses, summary, filters)
-                FileOutputStream(pdfFile).use { out ->
-                    target.writeTo(out)
-                }
-            } finally {
-                target.close()
-            }
+            writePdfToFile(
+                pdfFile = pdfFile,
+                expenses = expenses,
+                summary = summary,
+                filters = filters,
+                targetFactory = targetFactory
+            )
 
             val uri = FileProvider.getUriForFile(
                 context,
@@ -122,6 +124,72 @@ internal object PdfReportExporter {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    suspend fun generatePreviewPdfFile(
+        context: Context,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
+        targetFactory: () -> PdfDocumentTarget = ::AndroidPdfDocumentTarget
+    ): Result<File> = withContext(Dispatchers.IO) {
+        try {
+            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val previewFile = File(exportsDir, "ticketflow_preview.pdf")
+            writePdfToFile(
+                pdfFile = previewFile,
+                expenses = expenses,
+                summary = summary,
+                filters = filters,
+                targetFactory = targetFactory
+            )
+            Result.success(previewFile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun writePdfToStream(
+        out: OutputStream,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
+        targetFactory: () -> PdfDocumentTarget = ::AndroidPdfDocumentTarget
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val target = targetFactory()
+            try {
+                writeDocumentPages(target, expenses, summary, filters)
+                target.writeTo(out)
+            } finally {
+                target.close()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun writePdfToFile(
+        pdfFile: File,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
+        targetFactory: () -> PdfDocumentTarget
+    ) {
+        val target = targetFactory()
+        try {
+            writeDocumentPages(target, expenses, summary, filters)
+            FileOutputStream(pdfFile).use { out ->
+                target.writeTo(out)
+            }
+        } finally {
+            target.close()
         }
     }
 
@@ -198,7 +266,13 @@ internal object PdfReportExporter {
 
         // Document title & timestamp
         val generatedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-        canvas.drawText("TicketFlow — Reporte Contable", MARGIN_X, y, titlePaint)
+        val customTitle = filters.reportTitle.trim().ifBlank { "Reporte Contable" }
+        val fullTitle = if (customTitle.contains("TicketFlow", ignoreCase = true)) {
+            customTitle
+        } else {
+            "TicketFlow — $customTitle"
+        }
+        canvas.drawText(ellipsize(fullTitle, titlePaint, CONTENT_WIDTH), MARGIN_X, y, titlePaint)
         y += 16f
         canvas.drawText(
             "Generado: $generatedAt  •  Comprobantes incluidos: ${summary.receiptCount}",
@@ -213,10 +287,19 @@ internal object PdfReportExporter {
         // Active filters summary
         canvas.drawText("Filtros aplicados", MARGIN_X, y, sectionPaint)
         y += 14f
-        val filterSummaryLines = listOf(
-            "Periodo: ${filters.periodLabel}   •   Categoría: ${filters.categoryLabel ?: "Todas"}",
-            "Solo deducibles: ${if (filters.onlyDeductible) "Sí" else "No"}   •   Búsqueda: ${filters.searchQuery.trim().ifBlank { "Ninguna" }}"
-        )
+        val deductibleText = filters.deductibleLabel ?: if (filters.onlyDeductible) "Solo deducibles" else "Todos"
+        val filterSummaryLines = buildList {
+            add("Periodo: ${filters.periodLabel}   •   Categoría: ${filters.categoryLabel ?: "Todas"}")
+            add("Deducibilidad: $deductibleText   •   Búsqueda: ${filters.searchQuery.trim().ifBlank { "Ninguna" }}")
+            val extras = listOfNotNull(
+                filters.currencyLabel?.let { "Moneda: $it" },
+                filters.sourceLabel?.let { "Origen: $it" },
+                filters.sortLabel?.let { "Orden: $it" }
+            )
+            if (extras.isNotEmpty()) {
+                add(extras.joinToString("   •   "))
+            }
+        }
         filterSummaryLines.forEach { line ->
             canvas.drawText(ellipsize(line, bodyPaint, CONTENT_WIDTH), MARGIN_X, y, bodyPaint)
             y += 13f

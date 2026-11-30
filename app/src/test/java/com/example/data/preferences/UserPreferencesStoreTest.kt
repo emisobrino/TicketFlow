@@ -56,7 +56,7 @@ class UserPreferencesStoreTest {
         store1.resetPreferences(scopeUidB)
         store1.resetPreferences(scopeLocal)
 
-        store1.setDefaultCurrency(scopeUidA, "UYU")
+        store1.setDefaultCurrency(scopeUidA, "USD")
         store1.toggleFavoriteCurrency(scopeUidA, "UYU")
         store1.toggleFavoriteCurrency(scopeUidA, "EUR")
         store1.setPreferredExportFormat(scopeUidA, ExportFormat.PDF)
@@ -71,11 +71,11 @@ class UserPreferencesStoreTest {
         val prefsB = store2.getPreferences(scopeUidB)
         val prefsLocal = store2.getPreferences(scopeLocal)
 
-        assertEquals("UYU", prefsA.defaultCurrency)
+        assertEquals("USD", prefsA.defaultCurrency)
         assertEquals(setOf("UYU", "EUR"), prefsA.favoriteCurrencies)
         assertEquals(ExportFormat.PDF, prefsA.preferredExportFormat)
 
-        assertEquals("USD", prefsB.defaultCurrency)
+        assertEquals("UYU", prefsB.defaultCurrency)
         assertTrue(prefsB.favoriteCurrencies.isEmpty())
         assertEquals(ExportFormat.CSV, prefsB.preferredExportFormat)
 
@@ -86,7 +86,7 @@ class UserPreferencesStoreTest {
         // Reset only scopeUidA; scopeLocal must remain untouched
         store2.resetPreferences(scopeUidA)
         val afterResetA = store2.getPreferences(scopeUidA)
-        assertEquals("USD", afterResetA.defaultCurrency)
+        assertEquals("UYU", afterResetA.defaultCurrency)
         assertTrue(afterResetA.favoriteCurrencies.isEmpty())
         assertEquals(ExportFormat.CSV, afterResetA.preferredExportFormat)
 

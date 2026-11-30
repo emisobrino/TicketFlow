@@ -113,16 +113,8 @@ class ReceiptAiRepository {
                 description = "Final total paid amount."
             ),
             "category" to Schema.enumeration(
-                values = listOf(
-                    "MATERIALS",
-                    "FUEL",
-                    "TOOLS",
-                    "MEALS",
-                    "TRANSPORT",
-                    "SERVICES",
-                    "OTHER"
-                ),
-                description = "Best matching expense category for a freelancer or field technician."
+                values = ExpenseCategory.entries.map { it.name },
+                description = "Best matching expense category for the receipt or bill."
             ),
             "deductible" to Schema.boolean(
                 description = "True if typically tax-deductible for an independent contractor or business."
@@ -166,9 +158,9 @@ class ReceiptAiRepository {
                 Rules:
                 - If the receipt date is partially illegible or missing, use $todayIso.
                 - Ensure receiptDate strictly follows YYYY-MM-DD.
-                - Infer the 3-letter currency code from symbols/country clues (e.g., MXN for RFC/IVA Mexico, ARS for Argentina, COP for Colombia, EUR for €, USD for $ in US, UYU for Uruguay). Default to USD if uncertain.
+                - Infer the 3-letter currency code from symbols/country clues (e.g., MXN for RFC/IVA Mexico, ARS for Argentina, COP for Colombia, EUR for €, USD for $ in US, UYU for Uruguay). Default to UYU if uncertain.
                 - Ensure subtotalAmount + taxAmount roughly equals totalAmount, and all amounts are non-negative numbers.
-                - Categorize realistically for independent workers: MATERIALS (hardware/supplies), FUEL (gasoline), TOOLS (equipment), MEALS (food), TRANSPORT (tolls/parking/rides), SERVICES (utilities/software/repairs), OTHER.
+                - Categorize accurately: FUEL (gasoline), TOOLS (equipment/hardware), MEALS (food/restaurants), TRANSPORT (tolls/parking/rides), SERVICES (utilities such as UTE, Antel, OSE, electricity, water, internet, mobile, software, repairs), RENT (alquiler/lease/rent), COMMON_EXPENSES (gastos comunes/condo/building fees), CLOTHING (ropa/apparel/workwear), TECHNOLOGY (tecnologia/electronics/computers/phones), CARD_PAYMENT (pago de tarjetas/credit card statement payment), OTHER.
                 - Write confidenceNote in Spanish (1 short sentence).
             """.trimIndent()
 
@@ -263,7 +255,9 @@ internal object ReceiptJsonParser {
         } else {
             fallbackDate
         }
-        val rawCurrency = CurrencyCatalog.normalizeCode(json.optString("currency", "USD"))
+        val rawCurrency = CurrencyCatalog.normalizeCode(
+            json.optString("currency", CurrencyCatalog.DEFAULT_CURRENCY_CODE)
+        )
         val currency = if (CurrencyCatalog.isValidIsoCurrencyCode(rawCurrency)) {
             rawCurrency
         } else {

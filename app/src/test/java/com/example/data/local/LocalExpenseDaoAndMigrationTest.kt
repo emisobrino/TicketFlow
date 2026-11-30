@@ -52,7 +52,7 @@ class LocalExpenseDaoAndMigrationTest {
         taxAmount = 2.00,
         subtotalAmount = 10.50,
         currency = "USD",
-        category = "MATERIALS",
+        category = "TOOLS",
         receiptDate = "2026-11-28",
         monthKey = "2026-11",
         projectTag = null,

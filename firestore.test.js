@@ -25,14 +25,14 @@ function validCreatePayload(uid, overrides = {}) {
     taxAmount: 16.0,
     subtotalAmount: 100.0,
     currency: "USD",
-    category: "MATERIALS",
+    category: "TOOLS",
     receiptDate: "2026-11-28",
     monthKey: "2026-11",
     deductible: true,
     source: "AI_SCAN",
-    lineItemsSummary: ["Tuberia cobre 1/2 - $60.00", "Valvula bronce - $40.00"],
+    lineItemsSummary: ["Taladro percutor - $60.00", "Juego de llaves - $40.00"],
     projectTag: "Obra Norte",
-    notes: "Compra urgente de materiales",
+    notes: "Compra urgente de herramientas",
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -100,9 +100,31 @@ test("Authenticated owner: Kotlin create and partial update payloads succeed", a
     })
   );
 
+  // New categories (RENT, COMMON_EXPENSES, CLOTHING, TECHNOLOGY, CARD_PAYMENT)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("expenses").doc("exp_rent").set(
+      validCreatePayload(ALICE_UID, { category: "RENT" })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("expenses").doc("exp_card").set(
+      validCreatePayload(ALICE_UID, { category: "CARD_PAYMENT" })
+    )
+  );
+
   // List query matching ExpenseRepository.observeExpenses(uid)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("expenses").get()
+  );
+
+  // Current month query matching ExpenseRepository.observeCurrentMonthTotals(uid, monthKey)
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("expenses")
+      .where("monthKey", "==", "2026-11")
+      .get()
   );
 });
 
@@ -170,6 +192,14 @@ test("Cross-user isolation: Alice cannot read, list, update, or delete Bob's exp
 
   await assertFails(
     aliceDb.collection("users").doc(BOB_UID).collection("expenses").get()
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(BOB_UID)
+      .collection("expenses")
+      .where("monthKey", "==", "2026-11")
+      .get()
   );
   await assertFails(bobExpRef.get());
   await assertFails(bobExpRef.update({ merchantName: "Hijacked" }));

@@ -286,7 +286,7 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = "Restaura USD, sin monedas favoritas y formato CSV únicamente en estas preferencias. Tus recibos permanecen intactos.",
+                            text = "Restaura UYU, sin monedas favoritas y formato CSV únicamente en estas preferencias. Tus recibos permanecen intactos.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

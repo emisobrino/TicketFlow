@@ -77,9 +77,10 @@ private data class DonutSliceGeometry(
 fun CategoryDonutChartCard(
     currentMonthKey: String,
     currentMonthSummary: ExpenseSummary,
-    selectedCategory: ExpenseCategory?,
+    selectedCategory: ExpenseCategory? = null,
     onCategoryClick: (ExpenseCategory) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedCategories: Set<ExpenseCategory> = setOfNotNull(selectedCategory)
 ) {
     val nonEmptySummaries = remember(currentMonthSummary) {
         currentMonthSummary.currencySummaries.filter { cs ->
@@ -122,7 +123,7 @@ fun CategoryDonutChartCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (selectedCategory != null && activeSummary != null) {
+                    if (selectedCategories.isNotEmpty() && activeSummary != null) {
                         Text(
                             text = stringResource(R.string.dashboard_donut_clear_filter),
                             style = MaterialTheme.typography.labelSmall,
@@ -215,9 +216,12 @@ fun CategoryDonutChartCard(
                     label = "donut_sweep_animation"
                 )
 
-                val selectedBreakdown = remember(activeSummary, selectedCategory) {
-                    selectedCategory?.let { cat ->
-                        activeSummary.categories.firstOrNull { it.category == cat }
+                val selectedBreakdown = remember(activeSummary, selectedCategories) {
+                    if (selectedCategories.size == 1) {
+                        val single = selectedCategories.first()
+                        activeSummary.categories.firstOrNull { it.category == single }
+                    } else {
+                        null
                     }
                 }
 
@@ -288,8 +292,8 @@ fun CategoryDonutChartCard(
 
                             val gapDegrees = if (slices.size > 1) 2.5f else 0f
                             slices.forEach { slice ->
-                                val isSliceSelected = selectedCategory == slice.breakdown.category
-                                val isDimmed = selectedCategory != null && !isSliceSelected
+                                val isSliceSelected = slice.breakdown.category in selectedCategories
+                                val isDimmed = selectedCategories.isNotEmpty() && !isSliceSelected
                                 val visibleSweep = (slice.sweepAngle - gapDegrees).coerceAtLeast(1f) * sweepProgress
                                 drawArc(
                                     color = if (isDimmed) slice.color.copy(alpha = 0.32f) else slice.color,
@@ -362,7 +366,7 @@ fun CategoryDonutChartCard(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     slices.forEach { slice ->
                         val item = slice.breakdown
-                        val isSelected = selectedCategory == item.category
+                        val isSelected = item.category in selectedCategories
                         val pct = (item.fraction * 100).roundToInt()
                         Row(
                             modifier = Modifier
@@ -455,11 +459,15 @@ private fun buildDonutSlices(
 }
 
 fun ExpenseCategory.chartColor(isDarkSurface: Boolean): Color = when (this) {
-    ExpenseCategory.MATERIALS -> if (isDarkSurface) Color(0xFF5ADCA8) else Color(0xFF0B5D42)
     ExpenseCategory.FUEL -> if (isDarkSurface) Color(0xFFFFBA63) else Color(0xFFD97706)
     ExpenseCategory.TOOLS -> if (isDarkSurface) Color(0xFF7EC8E3) else Color(0xFF285F75)
     ExpenseCategory.MEALS -> if (isDarkSurface) Color(0xFFFF8A65) else Color(0xFFC2410C)
     ExpenseCategory.TRANSPORT -> if (isDarkSurface) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
     ExpenseCategory.SERVICES -> if (isDarkSurface) Color(0xFF5EEAD4) else Color(0xFF0F766E)
+    ExpenseCategory.RENT -> if (isDarkSurface) Color(0xFFC4B5FD) else Color(0xFF7C3AED)
+    ExpenseCategory.COMMON_EXPENSES -> if (isDarkSurface) Color(0xFF7DD3FC) else Color(0xFF0284C7)
+    ExpenseCategory.CLOTHING -> if (isDarkSurface) Color(0xFFF9A8D4) else Color(0xFFDB2777)
+    ExpenseCategory.TECHNOLOGY -> if (isDarkSurface) Color(0xFF93C5FD) else Color(0xFF2563EB)
+    ExpenseCategory.CARD_PAYMENT -> if (isDarkSurface) Color(0xFFFDA4AF) else Color(0xFFBE123C)
     ExpenseCategory.OTHER -> if (isDarkSurface) Color(0xFFB8C5BD) else Color(0xFF57606A)
 }

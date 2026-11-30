@@ -111,6 +111,7 @@ import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.repository.ExpenseDataSupport
 import com.example.data.repository.ReceiptAiRepository
+import com.example.ui.components.icon
 import com.example.ui.theme.HeroAmberGlow
 import com.example.ui.viewmodel.ScanUiState
 import kotlinx.coroutines.Dispatchers
@@ -692,10 +693,33 @@ internal fun ReceiptReviewForm(
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text(cat.labelEs) }
+                        label = { Text(cat.labelEs) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = cat.icon(),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("form_category_${cat.name}")
                     )
                 }
             }
+            val selectedExamples = selectedCategory.examplesEs
+            Text(
+                text = if (selectedExamples != null) {
+                    "Incluye: $selectedExamples"
+                } else {
+                    "Tip: Servicios incluye UTE, Antel, agua e internet"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selectedExamples != null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.testTag("form_category_hint")
+            )
         }
 
         Surface(
@@ -840,7 +864,7 @@ internal fun ReceiptReviewForm(
                                 totalAmount = parsedTotal,
                                 taxAmount = parsedTax,
                                 subtotalAmount = parsedSubtotal,
-                                currency = currency.ifBlank { "USD" },
+                                currency = currency.ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE },
                                 category = selectedCategory,
                                 receiptDate = receiptDate.trim(),
                                 projectTag = projectTag.trim(),

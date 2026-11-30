@@ -32,6 +32,7 @@ import com.example.ui.components.CategoryDonutChartCard
 import com.example.ui.components.EmptyExpensesState
 import com.example.ui.components.ExpenseListItemCard
 import com.example.ui.components.HeroSummaryCard
+import com.example.ui.components.MonthlySpendingLimitCard
 import com.example.ui.components.formatMonthLabel
 import com.example.ui.viewmodel.DashboardViewData
 import com.example.ui.viewmodel.ExpenseFilters
@@ -43,10 +44,12 @@ fun DashboardScreen(
     fallbackCurrency: String = CurrencyCatalog.DEFAULT_CURRENCY_CODE,
     onSelectMonth: (String) -> Unit,
     onToggleCategory: (ExpenseCategory) -> Unit,
+    onClearFilters: () -> Unit = {},
     onExpenseClick: (Expense) -> Unit,
     onScanClick: () -> Unit,
     onViewAllExpenses: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onUpdateSpendingLimit: (Double) -> Unit = {}
 ) {
     when (val state = data.uiState) {
         ExpensesUiState.Loading -> {
@@ -109,11 +112,45 @@ fun DashboardScreen(
                     }
                 }
 
+                if (data.filters.activeFilterCount > 0) {
+                    item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Filtros activos (${data.filters.activeFilterCount})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                TextButton(onClick = onClearFilters) {
+                                    Text("Limpiar")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     HeroSummaryCard(
                         summary = data.summary,
                         monthLabel = formatMonthLabel(data.filters.selectedMonthKey),
                         fallbackCurrency = fallbackCurrency
+                    )
+                }
+
+                item {
+                    MonthlySpendingLimitCard(
+                        status = data.spendingLimitStatus,
+                        onUpdateLimit = onUpdateSpendingLimit
                     )
                 }
 
@@ -123,6 +160,7 @@ fun DashboardScreen(
                             currentMonthKey = data.currentMonthKey,
                             currentMonthSummary = data.currentMonthSummary,
                             selectedCategory = data.filters.selectedCategory,
+                            selectedCategories = data.filters.selectedCategories,
                             onCategoryClick = onToggleCategory
                         )
                     }
@@ -133,6 +171,7 @@ fun DashboardScreen(
                         CategoryBreakdownCard(
                             currencySummaries = data.summary.currencySummaries,
                             selectedCategory = data.filters.selectedCategory,
+                            selectedCategories = data.filters.selectedCategories,
                             onCategoryClick = onToggleCategory
                         )
                     }

@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -93,6 +94,42 @@ class ExpenseRepository(
         dao.observeVisibleExpenses(uid).collect { entities ->
             send(entities.map { it.toDomainModel() })
         }
+    }
+
+    override fun observeCurrentMonthTotals(
+        userId: String,
+        monthKey: String
+    ): Flow<Map<String, Double>> {
+        require(userId.isNotBlank()) { "El identificador de usuario no puede estar vacío." }
+        require(monthKey.matches(Regex("^[0-9]{4}-[0-9]{2}$"))) {
+            "El mes debe tener formato AAAA-MM."
+        }
+        val uid = requireUserId(userId)
+        val path = "users/$uid/expenses"
+
+        return db.collection("users")
+            .document(uid)
+            .collection("expenses")
+            .whereEqualTo("monthKey", monthKey)
+            .snapshots()
+            .map { snapshot ->
+                val firestoreExpenses = snapshot.toObjects(
+                    Expense::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+                ExpenseDataSupport.sumTotalsByCurrency(firestoreExpenses, monthKey)
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val exceptionToLog = firestoreError ?: (error as? Exception)
+                if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                }
+                throw error
+            }
     }
 
     override fun observePendingSyncCount(userId: String): Flow<Int> =

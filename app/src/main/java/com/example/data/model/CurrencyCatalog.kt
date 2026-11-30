@@ -28,11 +28,16 @@ data class ExportFilterSnapshot(
     val periodLabel: String,
     val categoryLabel: String? = null,
     val searchQuery: String = "",
-    val onlyDeductible: Boolean = false
+    val onlyDeductible: Boolean = false,
+    val reportTitle: String = "Reporte Contable",
+    val deductibleLabel: String? = null,
+    val currencyLabel: String? = null,
+    val sourceLabel: String? = null,
+    val sortLabel: String? = null
 )
 
 object CurrencyCatalog {
-    const val DEFAULT_CURRENCY_CODE = "USD"
+    const val DEFAULT_CURRENCY_CODE = "UYU"
 
     val currencies: List<CurrencyOption> = listOf(
         CurrencyOption("USD", "Dólar estadounidense"),

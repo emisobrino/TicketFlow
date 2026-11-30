@@ -31,7 +31,19 @@
         },
         "category": {
           "type": "string",
-          "enum": ["MATERIALS", "FUEL", "TOOLS", "MEALS", "TRANSPORT", "SERVICES", "OTHER"],
+          "enum": [
+            "FUEL",
+            "TOOLS",
+            "MEALS",
+            "TRANSPORT",
+            "SERVICES",
+            "RENT",
+            "COMMON_EXPENSES",
+            "CLOTHING",
+            "TECHNOLOGY",
+            "CARD_PAYMENT",
+            "OTHER"
+          ],
           "description": "Categoría fiscal del gasto."
         },
         "receiptDate": {

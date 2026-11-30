@@ -3,15 +3,18 @@ package com.example.data.repository
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.example.data.model.CurrencyCatalog
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.model.ExpenseSource
 import com.example.data.model.ExpenseSummary
 import com.example.data.model.ExportFilterSnapshot
+import com.example.data.model.ExportFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.math.BigDecimal
@@ -21,6 +24,10 @@ import java.util.Locale
 
 interface ExpenseStore {
     fun observeExpenses(userId: String): Flow<List<Expense>>
+    fun observeCurrentMonthTotals(userId: String, monthKey: String): Flow<Map<String, Double>> =
+        observeExpenses(userId).map { expenses ->
+            ExpenseDataSupport.sumTotalsByCurrency(expenses, monthKey)
+        }
     fun observePendingSyncCount(userId: String): Flow<Int>
     suspend fun syncPending(userId: String): Result<Int>
     suspend fun addExpense(userId: String, draft: ExpenseDraftInput): Result<String>
@@ -38,6 +45,21 @@ interface ExpenseStore {
         filters: ExportFilterSnapshot,
         fileLabel: String
     ): Result<Uri>
+    suspend fun saveReportToLocalUri(
+        context: Context,
+        targetUri: Uri,
+        format: ExportFormat,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot
+    ): Result<Unit> = ExpenseDataSupport.saveToLocalUri(
+        context = context,
+        targetUri = targetUri,
+        format = format,
+        expenses = expenses,
+        summary = summary,
+        filters = filters
+    )
 }
 
 data class NormalizedExpenseInput(
@@ -73,7 +95,7 @@ object ExpenseDataSupport {
 
         val currency = draft.currency.trim().uppercase(Locale.US)
             .replace(Regex("[^A-Z]"), "")
-            .ifBlank { "USD" }
+            .ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }
             .take(6)
         require(currency.length in 3..6) { "La moneda debe tener entre 3 y 6 letras (ej. USD, MXN)." }
 
@@ -107,6 +129,31 @@ object ExpenseDataSupport {
         )
     }
 
+    fun buildCsvContent(expenses: List<Expense>): String {
+        val builder = StringBuilder()
+        builder.append('\uFEFF')
+        builder.append("Fecha,Comercio,Categoria,Proyecto,Moneda,Subtotal,IVA_Impuestos,Total,Deducible,Origen,Conceptos,Notas\n")
+
+        for (expense in expenses) {
+            val row = listOf(
+                expense.receiptDate,
+                expense.merchantName,
+                expense.parsedCategory.labelEs,
+                expense.projectTag.orEmpty(),
+                expense.currency,
+                String.format(Locale.US, "%.2f", expense.subtotalAmount),
+                String.format(Locale.US, "%.2f", expense.taxAmount),
+                String.format(Locale.US, "%.2f", expense.totalAmount),
+                if (expense.deductible) "Si" else "No",
+                if (expense.parsedSource == ExpenseSource.AI_SCAN) "Escaneo IA" else "Manual",
+                expense.lineItemsSummary.joinToString(" | "),
+                expense.notes.orEmpty()
+            ).joinToString(",") { escapeCsv(it) }
+            builder.append(row).append('\n')
+        }
+        return builder.toString()
+    }
+
     suspend fun exportToCsv(
         context: Context,
         expenses: List<Expense>,
@@ -117,29 +164,7 @@ object ExpenseDataSupport {
             val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val csvFile = File(exportsDir, "ticketflow_gastos_${safeLabel}.csv")
 
-            val builder = StringBuilder()
-            builder.append('\uFEFF')
-            builder.append("Fecha,Comercio,Categoria,Proyecto,Moneda,Subtotal,IVA_Impuestos,Total,Deducible,Origen,Conceptos,Notas\n")
-
-            for (expense in expenses) {
-                val row = listOf(
-                    expense.receiptDate,
-                    expense.merchantName,
-                    expense.parsedCategory.labelEs,
-                    expense.projectTag.orEmpty(),
-                    expense.currency,
-                    String.format(Locale.US, "%.2f", expense.subtotalAmount),
-                    String.format(Locale.US, "%.2f", expense.taxAmount),
-                    String.format(Locale.US, "%.2f", expense.totalAmount),
-                    if (expense.deductible) "Si" else "No",
-                    if (expense.parsedSource == ExpenseSource.AI_SCAN) "Escaneo IA" else "Manual",
-                    expense.lineItemsSummary.joinToString(" | "),
-                    expense.notes.orEmpty()
-                ).joinToString(",") { escapeCsv(it) }
-                builder.append(row).append('\n')
-            }
-
-            csvFile.writeText(builder.toString(), Charsets.UTF_8)
+            csvFile.writeText(buildCsvContent(expenses), Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -160,6 +185,60 @@ object ExpenseDataSupport {
         filters: ExportFilterSnapshot,
         fileLabel: String
     ): Result<Uri> = PdfReportExporter.exportToPdf(context, expenses, summary, filters, fileLabel)
+
+    suspend fun saveToLocalUri(
+        context: Context,
+        targetUri: Uri,
+        format: ExportFormat,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot
+    ): Result<Unit> = saveToLocalUriWithPdfTarget(
+        context = context,
+        targetUri = targetUri,
+        format = format,
+        expenses = expenses,
+        summary = summary,
+        filters = filters
+    )
+
+    internal suspend fun saveToLocalUriWithPdfTarget(
+        context: Context,
+        targetUri: Uri,
+        format: ExportFormat,
+        expenses: List<Expense>,
+        summary: ExpenseSummary,
+        filters: ExportFilterSnapshot,
+        pdfTargetFactory: () -> PdfDocumentTarget = ::AndroidPdfDocumentTarget
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val outputStream = context.contentResolver.openOutputStream(targetUri)
+                ?: return@withContext Result.failure(IllegalStateException("No se pudo abrir la ubicación elegida."))
+            outputStream.use { out ->
+                when (format) {
+                    ExportFormat.CSV -> {
+                        out.write(buildCsvContent(expenses).toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    ExportFormat.PDF -> {
+                        PdfReportExporter.writePdfToStream(
+                            out = out,
+                            expenses = expenses,
+                            summary = summary,
+                            filters = filters,
+                            targetFactory = pdfTargetFactory
+                        ).getOrThrow()
+                        out.flush()
+                    }
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     fun isValidIsoDate(value: String): Boolean {
         val trimmed = value.trim()
@@ -196,6 +275,22 @@ object ExpenseDataSupport {
         } else {
             formulaSafe
         }
+    }
+
+    fun sumTotalsByCurrency(expenses: List<Expense>, monthKey: String? = null): Map<String, Double> {
+        val target = if (monthKey.isNullOrBlank()) {
+            expenses
+        } else {
+            expenses.filter { it.monthKey == monthKey }
+        }
+        return target
+            .groupBy { expense ->
+                CurrencyCatalog.normalizeCode(expense.currency)
+                    .ifBlank { CurrencyCatalog.DEFAULT_CURRENCY_CODE }
+            }
+            .mapValues { (_, list) ->
+                roundTwoDecimals(list.sumOf { it.totalAmount.coerceAtLeast(0.0) })
+            }
     }
 
     private fun roundTwoDecimals(value: Double): Double =

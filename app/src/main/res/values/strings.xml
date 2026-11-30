@@ -26,15 +26,17 @@
     <string name="action_delete">Eliminar</string>
     <string name="action_edit">Editar</string>
     <string name="action_retry">Reintentar</string>
-    <string name="action_export_csv">Exportar CSV</string>
-    <string name="action_export_pdf">Exportar PDF</string>
+    <string name="action_export_csv">Compartir CSV</string>
+    <string name="action_export_pdf">Compartir PDF</string>
+    <string name="action_preview_report">Ver reporte</string>
+    <string name="action_save_local">Guardar local</string>
     <string name="action_settings">Ajustes</string>
     <string name="action_back">Volver</string>
 
     <string name="settings_title">Ajustes</string>
     <string name="settings_reset_action">Restablecer preferencias</string>
     <string name="settings_reset_title">¿Restablecer preferencias?</string>
-    <string name="settings_reset_message">Se volverá a USD, sin favoritas y formato CSV para esta sesión. Tus recibos y gastos no se eliminarán.</string>
+    <string name="settings_reset_message">Se volverá a UYU, sin favoritas y formato CSV para esta sesión. Tus recibos y gastos no se eliminarán.</string>
 
     <string name="scan_sheet_title">Registrar nuevo gasto</string>
     <string name="scan_option_camera">Tomar foto del recibo</string>
@@ -55,4 +57,13 @@
     <string name="dashboard_donut_empty">Sin gastos en %1$s</string>
     <string name="dashboard_donut_empty_hint">Escanea un ticket o registra un gasto del mes en curso para ver la distribución por categoría.</string>
     <string name="dashboard_donut_clear_filter">Toca para limpiar</string>
+    <string name="spending_limit_title">Límite de gasto mensual</string>
+    <string name="spending_limit_edit_cd">Editar límite mensual</string>
+    <string name="spending_limit_status_ok">En presupuesto</string>
+    <string name="spending_limit_status_warning">Cerca del límite</string>
+    <string name="spending_limit_status_exceeded">Límite superado</string>
+    <string name="spending_limit_dialog_title">Definir límite mensual</string>
+    <string name="spending_limit_dialog_subtitle">Controla cuánto planeas gastar durante el mes en %1$s.</string>
+    <string name="spending_limit_input_label">Límite mensual (%1$s)</string>
+    <string name="spending_limit_input_error">Ingresa un importe válido mayor a 0.</string>
 </resources>

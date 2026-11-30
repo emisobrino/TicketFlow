@@ -12,8 +12,14 @@ import java.util.concurrent.ConcurrentHashMap
 data class UserPreferences(
     val defaultCurrency: String = CurrencyCatalog.DEFAULT_CURRENCY_CODE,
     val favoriteCurrencies: Set<String> = emptySet(),
-    val preferredExportFormat: ExportFormat = ExportFormat.CSV
-)
+    val preferredExportFormat: ExportFormat = ExportFormat.CSV,
+    val monthlySpendingLimit: Double = DEFAULT_MONTHLY_SPENDING_LIMIT
+) {
+    companion object {
+        const val DEFAULT_MONTHLY_SPENDING_LIMIT = 25_000.0
+        const val MAX_MONTHLY_SPENDING_LIMIT = 10_000_000.0
+    }
+}
 
 interface UserPreferencesStore {
     fun observePreferences(scopeKey: String): Flow<UserPreferences>
@@ -21,6 +27,7 @@ interface UserPreferencesStore {
     suspend fun setDefaultCurrency(scopeKey: String, currencyCode: String)
     suspend fun toggleFavoriteCurrency(scopeKey: String, currencyCode: String)
     suspend fun setPreferredExportFormat(scopeKey: String, format: ExportFormat)
+    suspend fun setMonthlySpendingLimit(scopeKey: String, limit: Double)
     suspend fun resetPreferences(scopeKey: String)
 }
 
@@ -63,6 +70,12 @@ class InMemoryUserPreferencesStore(
     override suspend fun setPreferredExportFormat(scopeKey: String, format: ExportFormat) {
         val flow = flowFor(scopeKey)
         flow.value = flow.value.copy(preferredExportFormat = format)
+    }
+
+    override suspend fun setMonthlySpendingLimit(scopeKey: String, limit: Double) {
+        val sanitized = sanitizeMonthlyLimit(limit)
+        val flow = flowFor(scopeKey)
+        flow.value = flow.value.copy(monthlySpendingLimit = sanitized)
     }
 
     override suspend fun resetPreferences(scopeKey: String) {
@@ -116,11 +129,21 @@ class SharedPreferencesUserPreferencesStore(
         flow.value = flow.value.copy(preferredExportFormat = format)
     }
 
+    override suspend fun setMonthlySpendingLimit(scopeKey: String, limit: Double) {
+        val sanitized = sanitizeMonthlyLimit(limit)
+        prefs.edit()
+            .putLong(monthlyLimitKey(scopeKey), java.lang.Double.doubleToRawLongBits(sanitized))
+            .apply()
+        val flow = flowFor(scopeKey)
+        flow.value = flow.value.copy(monthlySpendingLimit = sanitized)
+    }
+
     override suspend fun resetPreferences(scopeKey: String) {
         prefs.edit()
             .remove(defaultCurrencyKey(scopeKey))
             .remove(favoritesKey(scopeKey))
             .remove(exportFormatKey(scopeKey))
+            .remove(monthlyLimitKey(scopeKey))
             .apply()
         flowFor(scopeKey).value = UserPreferences()
     }
@@ -142,16 +165,29 @@ class SharedPreferencesUserPreferencesStore(
             .toSet()
 
         val format = ExportFormat.fromRaw(prefs.getString(exportFormatKey(scopeKey), null))
+        val limitKey = monthlyLimitKey(scopeKey)
+        val monthlyLimit = if (prefs.contains(limitKey)) {
+            val decoded = java.lang.Double.longBitsToDouble(prefs.getLong(limitKey, 0L))
+            if (decoded.isFinite() && decoded > 0.0) {
+                decoded.coerceAtMost(UserPreferences.MAX_MONTHLY_SPENDING_LIMIT)
+            } else {
+                UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT
+            }
+        } else {
+            UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT
+        }
         return UserPreferences(
             defaultCurrency = defaultCurrency,
             favoriteCurrencies = favorites,
-            preferredExportFormat = format
+            preferredExportFormat = format,
+            monthlySpendingLimit = monthlyLimit
         )
     }
 
     private fun defaultCurrencyKey(scopeKey: String) = "${scopeKey}__default_currency"
     private fun favoritesKey(scopeKey: String) = "${scopeKey}__favorite_currencies"
     private fun exportFormatKey(scopeKey: String) = "${scopeKey}__preferred_export_format"
+    private fun monthlyLimitKey(scopeKey: String) = "${scopeKey}__monthly_spending_limit"
 
     companion object {
         private const val PREFS_FILE = "ticketflow_user_preferences"
@@ -175,4 +211,13 @@ class SharedPreferencesUserPreferencesStore(
             }
         }
     }
+}
+
+private fun sanitizeMonthlyLimit(limit: Double): Double {
+    if (!limit.isFinite() || limit <= 0.0) {
+        return UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT
+    }
+    return java.math.BigDecimal.valueOf(limit.coerceAtMost(UserPreferences.MAX_MONTHLY_SPENDING_LIMIT))
+        .setScale(2, java.math.RoundingMode.HALF_UP)
+        .toDouble()
 }

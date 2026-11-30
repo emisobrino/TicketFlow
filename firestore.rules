@@ -26,7 +26,10 @@ service cloud.firestore {
     }
 
     function isValidCategory(cat) {
-      return cat in ['MATERIALS', 'FUEL', 'TOOLS', 'MEALS', 'TRANSPORT', 'SERVICES', 'OTHER'];
+      return cat in [
+        'FUEL', 'TOOLS', 'MEALS', 'TRANSPORT', 'SERVICES',
+        'RENT', 'COMMON_EXPENSES', 'CLOTHING', 'TECHNOLOGY', 'CARD_PAYMENT', 'OTHER'
+      ];
     }
 
     function isValidSource(src) {

@@ -264,9 +264,10 @@ private fun KpiSubMetric(
 @Composable
 fun CategoryBreakdownCard(
     currencySummaries: List<CurrencySummary>,
-    selectedCategory: ExpenseCategory?,
+    selectedCategory: ExpenseCategory? = null,
     onCategoryClick: (ExpenseCategory) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedCategories: Set<ExpenseCategory> = setOfNotNull(selectedCategory)
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -287,7 +288,7 @@ fun CategoryBreakdownCard(
                     text = "Gasto por categoría",
                     style = MaterialTheme.typography.titleMedium
                 )
-                if (selectedCategory != null) {
+                if (selectedCategories.isNotEmpty()) {
                     Text(
                         text = "Toca para limpiar",
                         style = MaterialTheme.typography.labelSmall,
@@ -309,7 +310,7 @@ fun CategoryBreakdownCard(
                     )
                 }
                 cs.categories.forEach { item ->
-                    val isSelected = selectedCategory == item.category
+                    val isSelected = item.category in selectedCategories
                     val accent = item.category.accentColor()
                     Column(
                         modifier = Modifier
