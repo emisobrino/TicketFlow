@@ -94,4 +94,53 @@ class UserPreferencesStoreTest {
         assertEquals("MXN", afterResetLocal.defaultCurrency)
         assertEquals(setOf("ARS"), afterResetLocal.favoriteCurrencies)
     }
+
+    @Test
+    fun `UT-43 UserPreferences defaults to UYU, persists and sanitizes monthlySpendingLimit per scope, and resets cleanly`() =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val store = SharedPreferencesUserPreferencesStore(context)
+            val scopeA = SharedPreferencesUserPreferencesStore.scopeKey("limit_user_a", isLocalTest = false)
+            val scopeB = SharedPreferencesUserPreferencesStore.scopeKey("limit_user_b", isLocalTest = false)
+            store.resetPreferences(scopeA)
+            store.resetPreferences(scopeB)
+
+            val initial = store.getPreferences(scopeA)
+            assertEquals("UYU", initial.defaultCurrency)
+            assertEquals(UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT, initial.monthlySpendingLimit, 0.001)
+
+            // Persist custom limit on scopeA
+            store.setMonthlySpendingLimit(scopeA, 42_500.678)
+            val persisted = SharedPreferencesUserPreferencesStore(context).getPreferences(scopeA)
+            assertEquals(42_500.68, persisted.monthlySpendingLimit, 0.001)
+
+            // ScopeB remains independent
+            assertEquals(
+                UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT,
+                store.getPreferences(scopeB).monthlySpendingLimit,
+                0.001
+            )
+
+            // Negative / zero / NaN values fall back safely to default limit; excessive values clamp to max
+            store.setMonthlySpendingLimit(scopeA, -100.0)
+            assertEquals(
+                UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT,
+                store.getPreferences(scopeA).monthlySpendingLimit,
+                0.001
+            )
+            store.setMonthlySpendingLimit(scopeA, 99_999_999.0)
+            assertEquals(
+                UserPreferences.MAX_MONTHLY_SPENDING_LIMIT,
+                store.getPreferences(scopeA).monthlySpendingLimit,
+                0.001
+            )
+
+            // Reset restores default spending limit
+            store.resetPreferences(scopeA)
+            assertEquals(
+                UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT,
+                store.getPreferences(scopeA).monthlySpendingLimit,
+                0.001
+            )
+        }
 }

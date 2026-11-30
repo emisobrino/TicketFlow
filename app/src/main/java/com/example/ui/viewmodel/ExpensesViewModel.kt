@@ -21,6 +21,7 @@ import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.ExpenseStore
 import com.example.data.repository.ReceiptAiRepository
 import com.example.ui.components.formatMonthLabel
+import com.example.ui.components.formatReadableDate
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -272,6 +273,7 @@ class ExpensesViewModel(
             val query = activeFilters.searchQuery.trim()
             val matchesQuery = query.isEmpty() ||
                 expense.merchantName.contains(query, ignoreCase = true) ||
+                matchesDateQuery(expense.receiptDate, expense.monthKey, query) ||
                 (expense.projectTag?.contains(query, ignoreCase = true) == true) ||
                 (expense.notes?.contains(query, ignoreCase = true) == true) ||
                 expense.parsedCategory.labelEs.contains(query, ignoreCase = true) ||
@@ -790,6 +792,31 @@ class ExpensesViewModel(
             receiptCount = expenses.size,
             currencySummaries = currencySummaries
         )
+    }
+
+    private fun matchesDateQuery(receiptDate: String, monthKey: String, query: String): Boolean {
+        if (receiptDate.contains(query, ignoreCase = true)) return true
+        if (monthKey.isNotBlank() && (monthKey.contains(query, ignoreCase = true) ||
+                formatMonthLabel(monthKey).contains(query, ignoreCase = true))
+        ) {
+            return true
+        }
+        val parts = receiptDate.split("-")
+        if (parts.size == 3) {
+            val year = parts[0]
+            val month = parts[1]
+            val day = parts[2]
+            val slashDate = "$day/$month/$year"
+            val dashDate = "$day-$month-$year"
+            val unpaddedSlash = "${day.toIntOrNull() ?: day}/${month.toIntOrNull() ?: month}/$year"
+            if (slashDate.contains(query, ignoreCase = true) ||
+                dashDate.contains(query, ignoreCase = true) ||
+                unpaddedSlash.contains(query, ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        return formatReadableDate(receiptDate).contains(query, ignoreCase = true)
     }
 
     private fun roundTwo(value: Double): Double =

@@ -821,4 +821,80 @@ class CurrencyAndExportRobolectricTest {
         composeRule.onNodeWithText("75%").assertIsDisplayed()
         composeRule.onNodeWithText("En presupuesto").assertIsDisplayed()
     }
+
+    @Test
+    fun `UT-41 ExpensesScreen renders top search bar for store name or date with clear action and date picker dialog`() {
+        val searchState = androidx.compose.runtime.mutableStateOf("")
+        val sample = Expense(
+            id = "e_search",
+            userId = "u1",
+            merchantName = "Tienda Inglesa",
+            totalAmount = 780.0,
+            taxAmount = 140.0,
+            subtotalAmount = 640.0,
+            currency = "UYU",
+            category = ExpenseCategory.MEALS.name,
+            receiptDate = "2026-11-28",
+            monthKey = "2026-11",
+            deductible = false
+        )
+
+        composeRule.setContent {
+            val currentQuery = searchState.value
+            val filtered = if (currentQuery.isBlank()) {
+                listOf(sample)
+            } else {
+                listOf(sample).filter {
+                    it.merchantName.contains(currentQuery, ignoreCase = true) ||
+                        it.receiptDate.contains(currentQuery, ignoreCase = true)
+                }
+            }
+            TicketFlowTheme {
+                ExpensesScreen(
+                    data = DashboardViewData(
+                        uiState = ExpensesUiState.Success(listOf(sample)),
+                        filteredExpenses = filtered,
+                        availableMonths = listOf("2026-11"),
+                        availableCurrencies = listOf("UYU"),
+                        summary = ExpenseSummary(),
+                        filters = ExpenseFilters(searchQuery = currentQuery)
+                    ),
+                    selectedExpense = null,
+                    isWideLayout = false,
+                    onSearchChange = { searchState.value = it },
+                    onToggleCategory = {},
+                    onToggleDeductible = {},
+                    onClearFilters = { searchState.value = "" },
+                    onExpenseClick = {},
+                    onEditExpense = {},
+                    onDeleteExpense = {},
+                    onScanClick = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("expenses_search_input").assertIsDisplayed()
+        composeRule.onNodeWithText("Buscar por comercio o fecha").assertIsDisplayed()
+        composeRule.onNodeWithTag("expenses_search_date_picker_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("expenses_search_clear_button").assertDoesNotExist()
+
+        // Type store name into top search bar -> clear button appears and receipt stays visible
+        composeRule.onNodeWithTag("expenses_search_input").performTextInput("Inglesa")
+        composeRule.waitForIdle()
+        assertEquals("Inglesa", searchState.value)
+        composeRule.onNodeWithTag("expenses_search_clear_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("expense_card_e_search").assertIsDisplayed()
+
+        // Click clear button -> resets search query to empty and hides clear icon
+        composeRule.onNodeWithTag("expenses_search_clear_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals("", searchState.value)
+        composeRule.onNodeWithTag("expenses_search_clear_button").assertDoesNotExist()
+
+        // Open calendar date picker dialog from search bar trailing action
+        composeRule.onNodeWithTag("expenses_search_date_picker_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("expenses_date_picker_confirm").assertIsDisplayed()
+    }
 }

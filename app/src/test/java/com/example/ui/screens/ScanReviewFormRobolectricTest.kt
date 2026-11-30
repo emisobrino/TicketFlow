@@ -1,13 +1,16 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.Expense
@@ -230,5 +233,115 @@ class ScanReviewFormRobolectricTest {
         )
         assertEquals(1, hideKeyboardCount)
         assertEquals(1, dismissCount)
+    }
+
+    @Test
+    fun `UT-46 ReceiptReviewForm validates ISO date, adds and removes line items, switches category hints, and toggles deductible`() {
+        var savedDraft: ExpenseDraftInput? = null
+
+        composeRule.setContent {
+            TicketFlowTheme {
+                ReceiptReviewForm(
+                    initialDraft = emptyManualDraft().copy(
+                        merchantName = "Antel",
+                        totalAmount = 1200.0,
+                        currency = "UYU",
+                        lineItemsSummary = listOf("Plan Fibra • 1200")
+                    ),
+                    previewUri = null,
+                    isEditing = false,
+                    isSaving = false,
+                    onSave = { savedDraft = it }
+                )
+            }
+        }
+
+        // Invalid date format triggers validation error and prevents save
+        composeRule.onNodeWithTag("form_date_input").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("form_date_input").performTextInput("28-11-2026")
+        composeRule.onNodeWithTag("form_save_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertNull(savedDraft)
+        composeRule.onNodeWithText("La fecha debe seguir el formato AAAA-MM-DD.").assertIsDisplayed()
+
+        // Fix ISO date
+        composeRule.onNodeWithTag("form_date_input").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("form_date_input").performTextInput("2026-11-29")
+
+        // Select SERVICES category -> displays UTE/Antel examples hint
+        composeRule.onNodeWithTag("form_category_SERVICES").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("form_category_hint").assertTextContains("UTE", substring = true)
+
+        // Remove existing line item and add a new concept
+        composeRule.onNodeWithContentDescription("Quitar concepto").performScrollTo().performClick()
+        composeRule.onNodeWithText("Agregar concepto (ej. Cable 10m • $15)").performScrollTo()
+            .performTextInput("Router Wi-Fi")
+        composeRule.onNodeWithContentDescription("Agregar concepto").performScrollTo().performClick()
+
+        // Toggle deductible switch off and add notes
+        composeRule.onNodeWithTag("form_deductible_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("form_notes_input").performScrollTo().performTextInput("Uso oficina")
+
+        // Save and assert normalized fields
+        composeRule.onNodeWithTag("form_save_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("Antel", savedDraft?.merchantName)
+        assertEquals("2026-11-29", savedDraft?.receiptDate)
+        assertEquals(ExpenseCategory.SERVICES, savedDraft?.category)
+        assertFalse(savedDraft?.deductible ?: true)
+        assertEquals(listOf("Router Wi-Fi"), savedDraft?.lineItemsSummary)
+        assertEquals("Uso oficina", savedDraft?.notes)
+    }
+
+    @Test
+    fun `UT-47 ScanAndReviewSheet handles Analyzing, Error fallback & retry, and Saving back-lock states`() {
+        val sampleUri = Uri.parse("content://test/receipt.jpg")
+        val state = androidx.compose.runtime.mutableStateOf<ScanUiState>(ScanUiState.Analyzing(sampleUri))
+        var manualStarted = false
+        var retriedUri: Uri? = null
+
+        composeRule.setContent {
+            TicketFlowTheme {
+                ScanAndReviewSheet(
+                    scanState = state.value,
+                    onDismiss = {},
+                    onImageSelected = { retriedUri = it },
+                    onStartManual = { manualStarted = true },
+                    onSaveDraft = { _, _, _ -> }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Analizando recibo con IA...").assertIsDisplayed()
+
+        // Switch to Error state with retry + manual fallback
+        state.value = ScanUiState.Error(message = "Fallo al leer imagen", previewUri = sampleUri)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("No se pudo completar el análisis").assertIsDisplayed()
+        composeRule.onNodeWithText("Fallo al leer imagen").assertIsDisplayed()
+        composeRule.onNodeWithText("Reintentar").performClick()
+        composeRule.waitForIdle()
+        assertEquals(sampleUri, retriedUri)
+
+        composeRule.onNodeWithText("Carga manual").performClick()
+        composeRule.waitForIdle()
+        assertTrue(manualStarted)
+
+        // Switch to Saving state -> back action must not dismiss sheet while saving
+        state.value = ScanUiState.Saving(sampleUri)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Guardando en la nube...").assertIsDisplayed()
+
+        var dismissWhileSaving = 0
+        resolveSheetBackAction(
+            isImeVisible = false,
+            isSaving = true,
+            onHideKeyboard = {},
+            onDismissSheet = { dismissWhileSaving++ }
+        )
+        assertEquals(0, dismissWhileSaving)
     }
 }

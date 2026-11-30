@@ -574,4 +574,186 @@ class ExpensesViewModelTest {
             collector.cancel()
             prefsCollector.cancel()
         }
+
+    @Test
+    fun `UT-40 setSearchQuery filters expenses by store name and multiple date formats`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeExpenseStore()
+            store.setExpenses(
+                listOf(
+                    sampleExpense(
+                        id = "e_nov",
+                        merchant = "Ferretería Norte",
+                        category = ExpenseCategory.TOOLS,
+                        monthKey = "2026-11"
+                    ).copy(receiptDate = "2026-11-28"),
+                    sampleExpense(
+                        id = "e_mar",
+                        merchant = "Supermercado Disco",
+                        category = ExpenseCategory.MEALS,
+                        monthKey = "2026-03"
+                    ).copy(receiptDate = "2026-03-05")
+                )
+            )
+            val viewModel = ExpensesViewModel(store, ReceiptAiRepository(), "user_a")
+            val collector = backgroundScope.launch { viewModel.viewData.collect {} }
+            advanceUntilIdle()
+
+            // Filter by store name (case-insensitive)
+            viewModel.setSearchQuery("disco")
+            advanceUntilIdle()
+            assertEquals(listOf("e_mar"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Filter by ISO date
+            viewModel.setSearchQuery("2026-11-28")
+            advanceUntilIdle()
+            assertEquals(listOf("e_nov"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Filter by padded dd/MM/yyyy date
+            viewModel.setSearchQuery("28/11/2026")
+            advanceUntilIdle()
+            assertEquals(listOf("e_nov"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Filter by unpadded d/M/yyyy date
+            viewModel.setSearchQuery("5/3/2026")
+            advanceUntilIdle()
+            assertEquals(listOf("e_mar"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Filter by Spanish readable date
+            viewModel.setSearchQuery("28 nov")
+            advanceUntilIdle()
+            assertEquals(listOf("e_nov"), viewModel.viewData.value.filteredExpenses.map { it.id })
+
+            // Clearing query restores full receipt list
+            viewModel.setSearchQuery("")
+            advanceUntilIdle()
+            assertEquals(setOf("e_nov", "e_mar"), viewModel.viewData.value.filteredExpenses.map { it.id }.toSet())
+
+            collector.cancel()
+        }
+
+    @Test
+    fun `UT-44 startEditing updates existing expense, recovers on failure, and syncPendingNow reports feedback`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeExpenseStore()
+            val original = sampleExpense(
+                id = "edit_1",
+                merchant = "Tienda Vieja",
+                total = 500.0,
+                tax = 90.0,
+                currency = "UYU",
+                category = ExpenseCategory.CLOTHING,
+                monthKey = "2026-11",
+                deductible = false,
+                syncStatus = SyncStatus.PENDING_CREATE
+            )
+            store.setExpenses(listOf(original))
+            val viewModel = ExpensesViewModel(store, ReceiptAiRepository(), "user_a")
+            val collector = backgroundScope.launch { viewModel.viewData.collect {} }
+            val events = mutableListOf<String>()
+            val eventJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.events.collect { events.add(it) }
+            }
+            advanceUntilIdle()
+
+            // Start editing clears selectedExpense and populates Reviewing state
+            viewModel.selectExpense(original)
+            viewModel.startEditing(original)
+            assertNull(viewModel.selectedExpense.value)
+            val review = viewModel.scanState.value as ScanUiState.Reviewing
+            assertEquals("edit_1", review.editingExpenseId)
+            assertEquals("Tienda Vieja", review.draft.merchantName)
+
+            val updatedDraft = review.draft.copy(
+                merchantName = "Tienda Renovada",
+                totalAmount = 1200.0,
+                category = ExpenseCategory.TECHNOLOGY,
+                receiptDate = "2026-10-12",
+                deductible = true,
+                notes = "Actualizado",
+                lineItemsSummary = listOf("Teclado • UYU 1200.00")
+            )
+
+            // Failure preserves Reviewing state so user does not lose edits
+            store.nextUpdateResult = Result.failure(IllegalStateException("Fallo de red"))
+            viewModel.saveExpense(updatedDraft, editingExpenseId = "edit_1", previewUri = null)
+            advanceUntilIdle()
+            assertTrue(viewModel.scanState.value is ScanUiState.Reviewing)
+
+            // Success updates store and returns ScanUiState.Idle
+            store.nextUpdateResult = null
+            viewModel.saveExpense(updatedDraft, editingExpenseId = "edit_1", previewUri = null)
+            advanceUntilIdle()
+            assertEquals(ScanUiState.Idle, viewModel.scanState.value)
+
+            val updated = (viewModel.viewData.value.uiState as ExpensesUiState.Success).expenses.single()
+            assertEquals("Tienda Renovada", updated.merchantName)
+            assertEquals(1200.0, updated.totalAmount, 0.001)
+            assertEquals(ExpenseCategory.TECHNOLOGY, updated.parsedCategory)
+            assertEquals("2026-10", updated.monthKey)
+
+            // Manual sync feedback: synced > 0, nothing pending (0), and sync failure
+            store.nextSyncResult = Result.success(2)
+            viewModel.syncPendingNow(silent = false)
+            advanceUntilIdle()
+
+            store.nextSyncResult = Result.success(0)
+            viewModel.syncPendingNow(silent = false)
+            advanceUntilIdle()
+
+            store.nextSyncResult = Result.failure(IllegalStateException("Sin conexión"))
+            viewModel.syncPendingNow(silent = false)
+            advanceUntilIdle()
+
+            assertTrue(events.contains("Fallo de red"))
+            assertTrue(events.contains("Gasto actualizado"))
+            assertTrue(events.contains("2 gastos sincronizados con Firestore"))
+            assertTrue(events.contains("Todo está sincronizado"))
+            assertTrue(events.contains("Sin conexión"))
+
+            collector.cancel()
+            eventJob.cancel()
+        }
+
+    @Test
+    fun `UT-45 ViewModel handles delete failure, invalid spending limits, scan sheet lifecycle, and excludes MATERIALS category`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeExpenseStore()
+            store.setExpenses(listOf(sampleExpense("del_1", merchant = "Antel")))
+            val viewModel = ExpensesViewModel(store, ReceiptAiRepository(), "user_a")
+            val collector = backgroundScope.launch { viewModel.viewData.collect {} }
+            val events = mutableListOf<String>()
+            val eventJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.events.collect { events.add(it) }
+            }
+            advanceUntilIdle()
+
+            // Scan picker open & dismiss transitions
+            viewModel.openScanPicker()
+            assertEquals(ScanUiState.PickingSource, viewModel.scanState.value)
+            viewModel.dismissScanSheet()
+            assertEquals(ScanUiState.Idle, viewModel.scanState.value)
+
+            // Invalid spending limit values emit error and preserve default 25,000
+            viewModel.setMonthlySpendingLimit(0.0)
+            viewModel.setMonthlySpendingLimit(-500.0)
+            viewModel.setMonthlySpendingLimit(Double.NaN)
+            advanceUntilIdle()
+            assertEquals(UserPreferences.DEFAULT_MONTHLY_SPENDING_LIMIT, viewModel.userPreferences.value.monthlySpendingLimit, 0.001)
+            assertEquals(3, events.count { it == "Ingresa un límite mensual válido mayor a 0." })
+
+            // Delete failure emits error and keeps item intact
+            store.nextDeleteResult = Result.failure(IllegalStateException("Permiso denegado"))
+            viewModel.deleteExpense("del_1")
+            advanceUntilIdle()
+            assertTrue(events.contains("Permiso denegado"))
+            assertEquals(1, (viewModel.viewData.value.uiState as ExpensesUiState.Success).expenses.size)
+
+            // Verify MATERIALS was removed from active categories while legacy values map safely
+            assertTrue(ExpenseCategory.entries.none { it.name == "MATERIALS" })
+            assertEquals(ExpenseCategory.OTHER, ExpenseCategory.fromRaw("MATERIALS"))
+
+            collector.cancel()
+            eventJob.cancel()
+        }
 }
