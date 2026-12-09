@@ -2,7 +2,15 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -12,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.Expense
@@ -19,17 +28,21 @@ import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.model.ExpenseSource
 import com.example.data.preferences.InMemoryUserPreferencesStore
+import com.example.data.preferences.UserPreferences
 import com.example.data.repository.ReceiptAiRepository
 import com.example.testutil.FakeExpenseStore
 import com.example.testutil.clearFileProviderCache
 import com.example.ui.components.ExpenseDetailContent
+import com.example.ui.components.ExpenseFiltersBottomSheet
 import com.example.ui.theme.TicketFlowTheme
+import com.example.ui.viewmodel.ExpenseFilters
 import com.example.ui.viewmodel.ExpensesUiState
 import com.example.ui.viewmodel.ExpensesViewModel
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -361,5 +374,121 @@ class NewFeaturesRobolectricTest {
             store.addedDrafts.size == 1
         }
         assertEquals(1, store.addedDrafts.size)
+    }
+
+    @Test
+    fun `UT-71 Settings currency favorite star with quick chips and MATERIALS category removal guard`() {
+        // Guard: MATERIALS was removed from ExpenseCategory while legacy raw values map safely to OTHER
+        assertFalse(ExpenseCategory.entries.any { it.name == "MATERIALS" || it.labelEs.equals("Materiales", ignoreCase = true) })
+        assertEquals(ExpenseCategory.OTHER, ExpenseCategory.fromRaw("MATERIALS"))
+        assertEquals(ExpenseCategory.OTHER, ExpenseCategory.fromRaw("Materiales"))
+
+        var prefsState by mutableStateOf(UserPreferences())
+        var stage by mutableStateOf(0)
+
+        val sampleDraft = ExpenseDraftInput(
+            merchantName = "Ferretería",
+            totalAmount = 500.0,
+            taxAmount = 90.0,
+            subtotalAmount = 410.0,
+            currency = "UYU",
+            category = ExpenseCategory.TOOLS,
+            receiptDate = "2026-11-20",
+            projectTag = "",
+            deductible = true,
+            notes = "",
+            lineItemsSummary = emptyList(),
+            source = ExpenseSource.MANUAL
+        )
+
+        composeRule.setContent {
+            TicketFlowTheme {
+                Box(modifier = Modifier.width(400.dp).height(800.dp)) {
+                    when (stage) {
+                        0 -> SettingsScreen(
+                            sessionLabel = "Prueba Local",
+                            isLocalTest = true,
+                            preferences = prefsState,
+                            onSelectDefaultCurrency = { code ->
+                                prefsState = prefsState.copy(defaultCurrency = code)
+                            },
+                            onToggleFavoriteCurrency = { code ->
+                                val updated = if (code in prefsState.favoriteCurrencies) {
+                                    prefsState.favoriteCurrencies - code
+                                } else {
+                                    prefsState.favoriteCurrencies + code
+                                }
+                                prefsState = prefsState.copy(favoriteCurrencies = updated)
+                            },
+                            onSelectExportFormat = { fmt ->
+                                prefsState = prefsState.copy(preferredExportFormat = fmt)
+                            },
+                            onResetPreferences = { prefsState = UserPreferences() },
+                            onBack = {}
+                        )
+                        1 -> Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                ReceiptReviewForm(
+                                    initialDraft = sampleDraft,
+                                    previewUri = null,
+                                    isEditing = false,
+                                    isSaving = false,
+                                    onSave = {}
+                                )
+                            }
+                        }
+                        else -> ExpenseFiltersBottomSheet(
+                            filters = ExpenseFilters(),
+                            availableMonths = listOf("2026-11"),
+                            availableCurrencies = listOf("UYU", "USD"),
+                            onSelectMonth = {},
+                            onToggleCategory = {},
+                            onClearCategories = {},
+                            onSelectDeductible = {},
+                            onSelectCurrency = {},
+                            onSelectSource = {},
+                            onSelectSortOrder = {},
+                            onClearAll = {},
+                            onDismiss = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        // Stage 0: Currency card pre-populated default + favorite star + quick favorite chip selection
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_currency_card"))
+        composeRule.onNodeWithTag("settings_currency_dropdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("UYU — Peso uruguayo").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_default_currency_star").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue("UYU" in prefsState.favoriteCurrencies)
+        composeRule.onNodeWithText("Favoritas rápidas").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_quick_fav_UYU").performScrollTo().assertIsDisplayed()
+
+        // Change default via dropdown to EUR, then tap quick favorite UYU chip to switch back
+        composeRule.onNodeWithTag("settings_currency_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_currency_EUR").performClick()
+        composeRule.waitForIdle()
+        assertEquals("EUR", prefsState.defaultCurrency)
+
+        composeRule.onNodeWithTag("settings_quick_fav_UYU").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("UYU", prefsState.defaultCurrency)
+
+        // Stage 1: ReceiptReviewForm category selector has no Materiales chip
+        stage = 1
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("form_category_TOOLS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("form_category_MATERIALS").assertDoesNotExist()
+        composeRule.onNodeWithText("Materiales").assertDoesNotExist()
+
+        // Stage 2: ExpenseFiltersBottomSheet category list has no Materiales chip
+        stage = 2
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sheet_category_TOOLS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sheet_category_MATERIALS").assertDoesNotExist()
+        composeRule.onNodeWithText("Materiales").assertDoesNotExist()
     }
 }

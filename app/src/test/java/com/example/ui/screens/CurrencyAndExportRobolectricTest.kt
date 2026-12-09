@@ -37,20 +37,32 @@ import com.example.ui.viewmodel.DashboardViewData
 import com.example.ui.viewmodel.ExpenseFilters
 import com.example.ui.viewmodel.ExpensesUiState
 import com.example.ui.viewmodel.MonthlySpendingLimitStatus
+import android.Manifest
+import android.app.Application
 import android.graphics.Paint
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import com.example.data.model.RecurringBillReminder
 import com.example.data.model.RecurringReminderStatus
 import com.example.data.repository.ExpenseDataSupport
+import com.example.ui.components.ExpenseDetailContent
 import com.example.ui.components.RecurringRemindersCard
 import com.example.ui.viewmodel.DeductibleFilter
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.test.runTest
@@ -63,6 +75,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -1012,5 +1025,172 @@ class CurrencyAndExportRobolectricTest {
         assertSingleLineUnclipped("form_attach_gallery_button", "Adjuntar foto", true)
         assertSingleLineUnclipped("form_attach_pdf_button", "Adjuntar PDF", true)
         assertSingleLineUnclipped("form_save_button", "Guardar gasto", true)
+    }
+
+    @Test
+    fun `UT-69 Accessibility fontScale 1_35f at 360dp stacks and fits buttons without clipping across Auth, Detail, Preview, and Settings`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        if (FirebaseApp.getApps(app).isEmpty()) {
+            FirebaseApp.initializeApp(
+                app,
+                FirebaseOptions.Builder()
+                    .setApplicationId("1:000000000000:android:0000000000000000")
+                    .setApiKey("test-only-placeholder-key")
+                    .setProjectId("test-project")
+                    .build()
+            )
+        }
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        val detailExpense = Expense(
+            id = "exp_detail_135",
+            userId = "user_a",
+            merchantName = "Farmashop",
+            totalAmount = 920.0,
+            taxAmount = 165.0,
+            subtotalAmount = 755.0,
+            currency = "UYU",
+            category = ExpenseCategory.OTHER.name,
+            receiptDate = "2026-11-20",
+            monthKey = "2026-11",
+            source = ExpenseSource.AI_SCAN.name,
+            attachmentUri = "content://test/ticket.jpg",
+            attachmentMimeType = "image/jpeg"
+        )
+        val previewSummary = ExpenseSummary(
+            receiptCount = 1,
+            currencySummaries = listOf(
+                CurrencySummary(
+                    currency = "UYU",
+                    totalSpent = 920.0,
+                    totalTax = 165.0,
+                    deductibleTotal = 920.0,
+                    nonDeductibleTotal = 0.0,
+                    deductibleRatio = 1.0f,
+                    receiptCount = 1,
+                    categories = listOf(CategoryBreakdown(ExpenseCategory.OTHER, "UYU", 920.0, 1, 1.0f))
+                )
+            )
+        )
+
+        var screenStage by mutableStateOf(0)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 1.35f)) {
+                TicketFlowTheme(darkTheme = true) {
+                    Box(modifier = Modifier.width(360.dp).height(800.dp)) {
+                        when (screenStage) {
+                            0 -> AuthScreen(
+                                onAuthSuccess = {},
+                                onLocalTestLogin = {}
+                            )
+                            1 -> ExpenseDetailContent(
+                                expense = detailExpense,
+                                onEdit = {},
+                                onDelete = {}
+                            )
+                            2 -> ReportPreviewDialog(
+                                format = ExportFormat.PDF,
+                                expenses = listOf(detailExpense),
+                                summary = previewSummary,
+                                filters = ExportFilterSnapshot(periodLabel = "2026-11"),
+                                onDismiss = {},
+                                onSaveLocal = {},
+                                onShareExport = {}
+                            )
+                            else -> SettingsScreen(
+                                sessionLabel = "Prueba Local",
+                                isLocalTest = true,
+                                preferences = UserPreferences(),
+                                onSelectDefaultCurrency = {},
+                                onToggleFavoriteCurrency = {},
+                                onSelectExportFormat = {},
+                                onResetPreferences = {},
+                                onBack = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val assertUnclippedAtLargeFont = { buttonTag: String, label: String, needsScroll: Boolean ->
+            val finder = composeRule.onNodeWithTag(buttonTag)
+            if (needsScroll) {
+                finder.performScrollTo()
+            }
+            val buttonNode = finder
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode()
+
+            val textNode = composeRule.onNodeWithText(label, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+            val results = mutableListOf<TextLayoutResult>()
+            textNode.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            val layout = results.first()
+            assertFalse("Expected no vertical clipping for '$label' at 1.35x", layout.didOverflowHeight)
+
+            val buttonBounds = buttonNode.boundsInRoot
+            val textBounds = textNode.boundsInRoot
+            assertTrue(
+                "Expected '$label' horizontally inside button ($textBounds vs $buttonBounds)",
+                textBounds.left >= buttonBounds.left && textBounds.right <= buttonBounds.right
+            )
+            assertTrue(
+                "Expected '$label' vertically inside button ($textBounds vs $buttonBounds)",
+                textBounds.top >= buttonBounds.top && textBounds.bottom <= buttonBounds.bottom
+            )
+            buttonNode
+        }
+
+        // Stage 0: AuthScreen
+        composeRule.waitForIdle()
+        val googleLabel = if (
+            composeRule.onAllNodesWithText("Continuar con Google", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        ) {
+            "Continuar con Google"
+        } else {
+            "Conectando con Google..."
+        }
+        assertUnclippedAtLargeFont("google_sign_in_button", googleLabel, true)
+        assertUnclippedAtLargeFont("local_test_login_button", "Entrar en modo prueba local", true)
+
+        // Stage 1: ExpenseDetailContent stacks Edit above Delete at fontScale 1.35f
+        screenStage = 1
+        composeRule.waitForIdle()
+        assertUnclippedAtLargeFont("detail_view_attachment_button", "Ver comprobante original", true)
+        val editNode = assertUnclippedAtLargeFont("detail_edit_button", "Editar", true)
+        val deleteNode = assertUnclippedAtLargeFont("detail_delete_button", "Eliminar", true)
+        assertTrue(
+            "Expected Edit stacked above Delete at fontScale 1.35f",
+            editNode.boundsInRoot.bottom <= deleteNode.boundsInRoot.top
+        )
+
+        // Stage 2: ReportPreviewDialog stacks Save Local above Share at fontScale 1.35f
+        screenStage = 2
+        composeRule.waitForIdle()
+        val saveLocalNode = assertUnclippedAtLargeFont("preview_save_local_button", "Guardar local", false)
+        val shareNode = assertUnclippedAtLargeFont("preview_share_button", "Compartir", false)
+        assertTrue(
+            "Expected Save Local stacked above Share at fontScale 1.35f",
+            saveLocalNode.boundsInRoot.bottom <= shareNode.boundsInRoot.top
+        )
+
+        // Stage 3: SettingsScreen stacks notification action buttons at fontScale 1.35f
+        screenStage = 3
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_notifications_card"))
+        assertUnclippedAtLargeFont("settings_notifications_grant_button", "Conceder permiso", true)
+        val testNotifNode = assertUnclippedAtLargeFont("settings_notifications_test_button", "Probar notificación", true)
+        val sysNotifNode = assertUnclippedAtLargeFont("settings_notifications_system_button", "Ajustes del sistema", true)
+        assertTrue(
+            "Expected Test Notification stacked above System Settings at fontScale 1.35f",
+            testNotifNode.boundsInRoot.bottom <= sysNotifNode.boundsInRoot.top
+        )
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_reset_button"))
+        assertUnclippedAtLargeFont("settings_reset_button", "Restablecer preferencias", true)
     }
 }

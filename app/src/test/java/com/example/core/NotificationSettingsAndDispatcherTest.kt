@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,10 +26,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseSource
+import com.example.data.model.ExportFormat
 import com.example.data.model.RecurringBillReminder
 import com.example.data.model.RecurringReminderStatus
 import com.example.data.preferences.InMemoryUserPreferencesStore
@@ -41,6 +45,7 @@ import com.example.ui.theme.TicketFlowTheme
 import com.example.ui.viewmodel.ExpensesUiState
 import com.example.ui.viewmodel.ExpensesViewModel
 import com.example.ui.viewmodel.MonthlySpendingLimitStatus
+import com.example.ui.viewmodel.ScanUiState
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -397,5 +402,151 @@ class NotificationSettingsAndDispatcherTest {
         composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_reset_button"))
         assertUnclippedButtonText("settings_reset_button", "Restablecer preferencias")
+    }
+
+    @Test
+    fun `UT-70 End-to-end Settings notification config, currency default, monthly limit, and AndroidNotificationDispatcher persistence flow`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        app.getSharedPreferences("ticketflow_user_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("ticketflow_notification_dispatch_state", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+
+        val store = FakeExpenseStore()
+        store.setExpenses(
+            listOf(
+                Expense(
+                    id = "rec_antel_e2e",
+                    userId = "user_e2e",
+                    merchantName = "Antel Fibra",
+                    totalAmount = 1950.0,
+                    taxAmount = 351.0,
+                    subtotalAmount = 1599.0,
+                    currency = "UYU",
+                    category = ExpenseCategory.SERVICES.name,
+                    receiptDate = "2026-10-16",
+                    monthKey = "2026-10",
+                    source = ExpenseSource.MANUAL.name,
+                    recurring = true,
+                    dueDayOfMonth = 16
+                ),
+                Expense(
+                    id = "usd_cloud_e2e",
+                    userId = "user_e2e",
+                    merchantName = "Cloud Hosting",
+                    totalAmount = 85.0,
+                    taxAmount = 0.0,
+                    subtotalAmount = 85.0,
+                    currency = "USD",
+                    category = ExpenseCategory.TECHNOLOGY.name,
+                    receiptDate = "2026-11-10",
+                    monthKey = "2026-11",
+                    source = ExpenseSource.MANUAL.name
+                )
+            )
+        )
+
+        val fixedNow = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse("2026-11-15")!!
+        val scopeKey = SharedPreferencesUserPreferencesStore.scopeKey("user_e2e", isLocalTest = false)
+        val prefsStore = SharedPreferencesUserPreferencesStore(app)
+        val realDispatcher = AndroidNotificationDispatcher(app)
+
+        val viewModel = ExpensesViewModel(
+            repository = store,
+            aiRepository = ReceiptAiRepository(),
+            currentUserId = "user_e2e",
+            preferencesStore = prefsStore,
+            preferenceScopeKey = scopeKey,
+            currentDateProvider = { fixedNow },
+            notificationDispatcher = realDispatcher
+        )
+
+        composeRule.setContent {
+            val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+            val liveViewData by viewModel.viewData.collectAsStateWithLifecycle()
+            check(liveViewData.currentMonthKey.isNotEmpty())
+            TicketFlowTheme {
+                Box(
+                    modifier = Modifier
+                        .width(400.dp)
+                        .height(800.dp)
+                ) {
+                    SettingsScreen(
+                        sessionLabel = "usuario@ejemplo.com",
+                        isLocalTest = false,
+                        preferences = prefs,
+                        onSelectDefaultCurrency = viewModel::setDefaultCurrency,
+                        onToggleFavoriteCurrency = viewModel::toggleFavoriteCurrency,
+                        onSelectExportFormat = viewModel::setPreferredExportFormat,
+                        onUpdateNotificationSettings = viewModel::updateNotificationSettings,
+                        onShowMessage = viewModel::emitNotificationMessage,
+                        onResetPreferences = viewModel::resetPreferences,
+                        onBack = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.waitUntil(3000L) {
+            viewModel.viewData.value.uiState is ExpensesUiState.Success
+        }
+
+        // 1. Configure reminder anticipation (3 days) & budget threshold (80%)
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_reminders_alerts_card"))
+        composeRule.onNodeWithTag("settings_notifications_due_days_3").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_notifications_budget_threshold_80").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // 2. Verify default UYU is pre-populated in dropdown and switch to USD
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_currency_card"))
+        composeRule.onNodeWithTag("settings_currency_dropdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("UYU — Peso uruguayo").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_currency_dropdown").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_currency_USD").performClick()
+        composeRule.waitForIdle()
+
+        // 3. Switch preferred export format to PDF
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_export_format_card"))
+        composeRule.onNode(hasText("PDF")).performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // 4. Set monthly spending limit to 100 USD -> 85 USD spent (85% >= 80% warning)
+        viewModel.setMonthlySpendingLimit(100.0)
+        composeRule.waitUntil(3000L) {
+            val status = viewModel.viewData.value.spendingLimitStatus
+            status.currency == "USD" && status.limitAmount == 100.0 && status.spentAmount == 85.0
+        }
+
+        val readyData = viewModel.viewData.value
+        assertEquals(85, readyData.spendingLimitStatus.percentageUsed)
+        assertTrue(readyData.spendingLimitStatus.isWarning)
+        assertFalse(readyData.spendingLimitStatus.isExceeded)
+
+        // 5. Evaluate notifications via real dispatcher -> posts both due reminder + budget alert
+        viewModel.evaluateNotificationsIfReady(readyData, viewModel.userPreferences.value.notificationSettings)
+        assertEquals(2, shadowOf(manager).allNotifications.size)
+
+        // 6. Verify SharedPreferences persistence across a new ViewModel instance
+        val reloadedViewModel = ExpensesViewModel(
+            repository = store,
+            aiRepository = ReceiptAiRepository(),
+            currentUserId = "user_e2e",
+            preferencesStore = SharedPreferencesUserPreferencesStore(app),
+            preferenceScopeKey = scopeKey,
+            currentDateProvider = { fixedNow }
+        )
+        val reloadedPrefs = reloadedViewModel.userPreferences.value
+        assertEquals("USD", reloadedPrefs.defaultCurrency)
+        assertEquals(ExportFormat.PDF, reloadedPrefs.preferredExportFormat)
+        assertEquals(100.0, reloadedPrefs.monthlySpendingLimit, 0.01)
+        assertEquals(3, reloadedPrefs.notificationSettings.dueReminderDaysBefore)
+        assertEquals(80, reloadedPrefs.notificationSettings.budgetAlertThresholdPercent)
+
+        reloadedViewModel.startManualDraft()
+        val scanReview = reloadedViewModel.scanState.value as ScanUiState.Reviewing
+        assertEquals("USD", scanReview.draft.currency)
     }
 }
