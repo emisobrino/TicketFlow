@@ -53,6 +53,11 @@
     <string name="settings_notifications_permission_needed">Permiso del sistema pendiente para mostrar notificaciones en este dispositivo.</string>
     <string name="settings_notifications_permission_granted">Notificaciones permitidas en el sistema</string>
     <string name="settings_notifications_disabled_os">Las notificaciones están bloqueadas en los ajustes del sistema.</string>
+    <string name="settings_reminders_alerts_title">Vencimientos y alertas de límites</string>
+    <string name="settings_reminders_alerts_subtitle">Define cuándo recordar pagos recurrentes y a qué porcentaje avisar del presupuesto.</string>
+    <string name="settings_currency_title">Moneda predeterminada</string>
+    <string name="settings_currency_subtitle">Ya queda definida para nuevas cargas manuales. Los recibos guardados y escaneos IA conservan su moneda.</string>
+    <string name="settings_currency_dropdown_label">Moneda elegida</string>
 
     <string name="scan_sheet_title">Registrar nuevo gasto</string>
     <string name="scan_option_camera">Tomar foto del recibo</string>

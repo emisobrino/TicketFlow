@@ -7,6 +7,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
@@ -249,11 +250,21 @@ class NotificationSettingsAndDispatcherTest {
             }
         }
 
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasTestTag("settings_notifications_card"))
-        composeRule.onNodeWithTag("settings_notifications_card").assertIsDisplayed()
+        // Verify exact vertical order: Notifications -> Reminders & Alerts -> Currency -> Export Format
+        val indexForKey = composeRule.onNodeWithTag("settings_list")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.IndexForKey]
+        val notificationsIdx = indexForKey("notifications_card")
+        val remindersIdx = indexForKey("reminders_alerts_card")
+        val currencyIdx = indexForKey("currency_card")
+        val exportIdx = indexForKey("export_format_card")
+        assertTrue(notificationsIdx in 0 until remindersIdx)
+        assertTrue(remindersIdx < currencyIdx)
+        assertTrue(currencyIdx < exportIdx)
 
         // Change anticipation days to 7 and budget threshold to 90%
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_reminders_alerts_card"))
         composeRule.onNodeWithTag("settings_notifications_due_days_7").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(7, prefsState.notificationSettings.dueReminderDaysBefore)
@@ -263,15 +274,19 @@ class NotificationSettingsAndDispatcherTest {
         assertEquals(90, prefsState.notificationSettings.budgetAlertThresholdPercent)
 
         // Send live test notification when enabled & permission granted
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_notifications_card"))
         composeRule.onNodeWithTag("settings_notifications_test_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(messages.contains("Notificación de prueba enviada"))
         assertEquals(1, shadowOf(manager).allNotifications.size)
 
-        // Toggle master switch OFF -> disables sub-switches
+        // Toggle master switch OFF -> disables sub-switches in Reminders & Alerts card
         composeRule.onNodeWithTag("settings_notifications_master_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(prefsState.notificationSettings.notificationsEnabled)
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_reminders_alerts_card"))
         composeRule.onNodeWithTag("settings_notifications_due_switch").performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithTag("settings_notifications_budget_switch").performScrollTo().assertIsNotEnabled()
     }

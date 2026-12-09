@@ -322,7 +322,7 @@ class CurrencyAndExportRobolectricTest {
     }
 
     @Test
-    fun `UT-24 SettingsScreen exposes Favorites first, All section, export format, and preference reset`() {
+    fun `UT-24 SettingsScreen exposes currency dropdown with pre-selected default, Favorites first, export format, and preference reset`() {
         var resetCalled = false
         var selectedCurrency = "USD"
         var selectedFormat = ExportFormat.CSV
@@ -346,28 +346,29 @@ class CurrencyAndExportRobolectricTest {
             }
         }
 
+        // Scroll to Currency Dropdown and confirm default USD is already populated
         composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasTestTag("settings_favorites_section"))
+            .performScrollToNode(hasTestTag("settings_currency_card"))
+        composeRule.onNodeWithTag("settings_currency_dropdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("USD — Dólar estadounidense").assertIsDisplayed()
+
+        // Expand dropdown -> exposes Favoritas first, then Todas, and selects UYU
+        composeRule.onNodeWithTag("settings_currency_dropdown").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_favorites_section").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_fav_currency_UYU").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasTestTag("settings_all_section"))
         composeRule.onNodeWithTag("settings_all_section").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasTestTag("settings_format_PDF"))
-        composeRule.onNodeWithTag("settings_format_PDF").performClick()
-        assertEquals(ExportFormat.PDF, selectedFormat)
-
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasTestTag("settings_fav_currency_UYU"))
         composeRule.onNodeWithTag("settings_fav_currency_UYU").performClick()
+        composeRule.waitForIdle()
         assertEquals("UYU", selectedCurrency)
 
         composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_export_format_card"))
+        composeRule.onNodeWithTag("settings_format_PDF").performScrollTo().performClick()
+        assertEquals(ExportFormat.PDF, selectedFormat)
+
+        composeRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("settings_reset_button"))
-        composeRule.onNodeWithTag("settings_reset_button").performClick()
+        composeRule.onNodeWithTag("settings_reset_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_reset_confirm_button").performClick()
         composeRule.waitForIdle()

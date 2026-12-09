@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,30 +23,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -98,9 +103,6 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
-    val partitioned = remember(preferences.favoriteCurrencies) {
-        CurrencyCatalog.partitionForSettings(preferences.favoriteCurrencies)
-    }
 
     BackHandler(onBack = onBack)
 
@@ -136,7 +138,7 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
+            item(key = "session_card") {
                 Card(
                     shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(
@@ -173,131 +175,43 @@ fun SettingsScreen(
                 }
             }
 
-            item {
-                Card(
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Formato de exportación preferido",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Se usará como opción inicial en Reportes; podrás cambiarlo puntualmente al exportar.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            ExportFormat.entries.forEachIndexed { index, format ->
-                                val selected = preferences.preferredExportFormat == format
-                                SegmentedButton(
-                                    selected = selected,
-                                    onClick = { onSelectExportFormat(format) },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = ExportFormat.entries.size
-                                    ),
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (format == ExportFormat.PDF) {
-                                                Icons.Rounded.PictureAsPdf
-                                            } else {
-                                                Icons.Rounded.Description
-                                            },
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("settings_format_${format.name}")
-                                ) {
-                                    Text(format.label)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Moneda predeterminada y favoritas",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "La moneda predeterminada aplica solo a nuevas cargas manuales. Los recibos guardados y los escaneos IA mantienen su moneda.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (partitioned.favorites.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Favoritas",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("settings_favorites_section")
-                    )
-                }
-                items(
-                    items = partitioned.favorites,
-                    key = { "fav_${it.code}" }
-                ) { option ->
-                    CurrencyPreferenceRow(
-                        option = option,
-                        isDefault = option.code == preferences.defaultCurrency,
-                        isFavorite = true,
-                        rowTag = "settings_fav_currency_${option.code}",
-                        starTag = "settings_fav_star_${option.code}",
-                        onSelectDefault = { onSelectDefaultCurrency(option.code) },
-                        onToggleFavorite = { onToggleFavoriteCurrency(option.code) }
-                    )
-                }
-            }
-
-            item {
-                Text(
-                    text = "Todas",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("settings_all_section")
-                )
-            }
-
-            items(
-                items = partitioned.all,
-                key = { "all_${it.code}" }
-            ) { option ->
-                val isFavorite = option.code in preferences.favoriteCurrencies
-                CurrencyPreferenceRow(
-                    option = option,
-                    isDefault = option.code == preferences.defaultCurrency,
-                    isFavorite = isFavorite,
-                    rowTag = "settings_currency_${option.code}",
-                    starTag = "settings_star_${option.code}",
-                    onSelectDefault = { onSelectDefaultCurrency(option.code) },
-                    onToggleFavorite = { onToggleFavoriteCurrency(option.code) }
-                )
-            }
-
-            item {
-                NotificationSettingsCard(
+            // 1. Notificaciones (arriba)
+            item(key = "notifications_card") {
+                NotificationGeneralCard(
                     settings = preferences.notificationSettings,
                     onUpdateSettings = onUpdateNotificationSettings,
                     onShowMessage = onShowMessage
                 )
             }
 
-            item {
+            // 2. Vencimientos y alertas de límites
+            item(key = "reminders_alerts_card") {
+                RemindersAndBudgetAlertsCard(
+                    settings = preferences.notificationSettings,
+                    onUpdateSettings = onUpdateNotificationSettings
+                )
+            }
+
+            // 3. Moneda (dropdown con predeterminada definida)
+            item(key = "currency_card") {
+                DefaultCurrencySettingsCard(
+                    defaultCurrency = preferences.defaultCurrency,
+                    favoriteCurrencies = preferences.favoriteCurrencies,
+                    onSelectDefaultCurrency = onSelectDefaultCurrency,
+                    onToggleFavoriteCurrency = onToggleFavoriteCurrency
+                )
+            }
+
+            // 4. Formato de exportación
+            item(key = "export_format_card") {
+                ExportFormatSettingsCard(
+                    preferredExportFormat = preferences.preferredExportFormat,
+                    onSelectExportFormat = onSelectExportFormat
+                )
+            }
+
+            // 5. Restablecimiento de preferencias
+            item(key = "reset_card") {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 Card(
                     shape = MaterialTheme.shapes.medium,
@@ -366,90 +280,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun CurrencyPreferenceRow(
-    option: CurrencyOption,
-    isDefault: Boolean,
-    isFavorite: Boolean,
-    rowTag: String,
-    starTag: String,
-    onSelectDefault: () -> Unit,
-    onToggleFavorite: () -> Unit
-) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = if (isDefault) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = BorderStroke(
-            width = if (isDefault) 1.5.dp else 1.dp,
-            color = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onSelectDefault)
-            .testTag(rowTag)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            RadioButton(
-                selected = isDefault,
-                onClick = onSelectDefault
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = option.code,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (isDefault) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Predeterminada",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Predeterminada",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                Text(
-                    text = option.nameEs,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.testTag(starTag)
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                    contentDescription = if (isFavorite) "Quitar ${option.code} de favoritas" else "Marcar ${option.code} como favorita",
-                    tint = if (isFavorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NotificationSettingsCard(
+private fun NotificationGeneralCard(
     settings: NotificationSettings,
     onUpdateSettings: ((NotificationSettings) -> NotificationSettings) -> Unit,
     onShowMessage: (String) -> Unit
@@ -609,96 +440,6 @@ private fun NotificationSettingsCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (settings.notificationsEnabled) 1f else 0.55f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                NotificationSwitchRow(
-                    title = stringResource(R.string.settings_notifications_due_title),
-                    subtitle = stringResource(R.string.settings_notifications_due_desc),
-                    checked = settings.dueRemindersEnabled,
-                    enabled = settings.notificationsEnabled,
-                    switchTag = "settings_notifications_due_switch",
-                    onCheckedChange = { checked ->
-                        onUpdateSettings { it.copy(dueRemindersEnabled = checked) }
-                    }
-                )
-
-                AnimatedVisibility(visible = settings.notificationsEnabled && settings.dueRemindersEnabled) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_notifications_due_days_label),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            NotificationSettings.SUPPORTED_DAYS_BEFORE.forEach { days ->
-                                val selected = settings.dueReminderDaysBefore == days
-                                val label = when (days) {
-                                    0 -> "Mismo día"
-                                    1 -> "1 día antes"
-                                    else -> "$days días antes"
-                                }
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        onUpdateSettings { it.copy(dueReminderDaysBefore = days) }
-                                    },
-                                    label = { Text(label) },
-                                    modifier = Modifier.testTag("settings_notifications_due_days_$days")
-                                )
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                NotificationSwitchRow(
-                    title = stringResource(R.string.settings_notifications_budget_title),
-                    subtitle = stringResource(R.string.settings_notifications_budget_desc),
-                    checked = settings.budgetAlertsEnabled,
-                    enabled = settings.notificationsEnabled,
-                    switchTag = "settings_notifications_budget_switch",
-                    onCheckedChange = { checked ->
-                        onUpdateSettings { it.copy(budgetAlertsEnabled = checked) }
-                    }
-                )
-
-                AnimatedVisibility(visible = settings.notificationsEnabled && settings.budgetAlertsEnabled) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_notifications_budget_threshold_label),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            NotificationSettings.SUPPORTED_BUDGET_THRESHOLDS.forEach { percent ->
-                                val selected = settings.budgetAlertThresholdPercent == percent
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        onUpdateSettings { it.copy(budgetAlertThresholdPercent = percent) }
-                                    },
-                                    label = { Text("$percent%") },
-                                    modifier = Modifier.testTag("settings_notifications_budget_threshold_$percent")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -741,6 +482,426 @@ private fun NotificationSettingsCard(
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.settings_notifications_system))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RemindersAndBudgetAlertsCard(
+    settings: NotificationSettings,
+    onUpdateSettings: ((NotificationSettings) -> NotificationSettings) -> Unit
+) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (settings.notificationsEnabled) 1f else 0.58f)
+            .testTag("settings_reminders_alerts_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_reminders_alerts_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_reminders_alerts_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            NotificationSwitchRow(
+                title = stringResource(R.string.settings_notifications_due_title),
+                subtitle = stringResource(R.string.settings_notifications_due_desc),
+                checked = settings.dueRemindersEnabled,
+                enabled = settings.notificationsEnabled,
+                switchTag = "settings_notifications_due_switch",
+                onCheckedChange = { checked ->
+                    onUpdateSettings { it.copy(dueRemindersEnabled = checked) }
+                }
+            )
+
+            AnimatedVisibility(visible = settings.notificationsEnabled && settings.dueRemindersEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_notifications_due_days_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        NotificationSettings.SUPPORTED_DAYS_BEFORE.forEach { days ->
+                            val selected = settings.dueReminderDaysBefore == days
+                            val label = when (days) {
+                                0 -> "Mismo día"
+                                1 -> "1 día antes"
+                                else -> "$days días antes"
+                            }
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onUpdateSettings { it.copy(dueReminderDaysBefore = days) }
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("settings_notifications_due_days_$days")
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            NotificationSwitchRow(
+                title = stringResource(R.string.settings_notifications_budget_title),
+                subtitle = stringResource(R.string.settings_notifications_budget_desc),
+                checked = settings.budgetAlertsEnabled,
+                enabled = settings.notificationsEnabled,
+                switchTag = "settings_notifications_budget_switch",
+                onCheckedChange = { checked ->
+                    onUpdateSettings { it.copy(budgetAlertsEnabled = checked) }
+                }
+            )
+
+            AnimatedVisibility(visible = settings.notificationsEnabled && settings.budgetAlertsEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_notifications_budget_threshold_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        NotificationSettings.SUPPORTED_BUDGET_THRESHOLDS.forEach { percent ->
+                            val selected = settings.budgetAlertThresholdPercent == percent
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onUpdateSettings { it.copy(budgetAlertThresholdPercent = percent) }
+                                },
+                                label = { Text("$percent%") },
+                                modifier = Modifier.testTag("settings_notifications_budget_threshold_$percent")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DefaultCurrencySettingsCard(
+    defaultCurrency: String,
+    favoriteCurrencies: Set<String>,
+    onSelectDefaultCurrency: (String) -> Unit,
+    onToggleFavoriteCurrency: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val partitioned = remember(favoriteCurrencies) {
+        CurrencyCatalog.partitionForSettings(favoriteCurrencies)
+    }
+    val selectedOption = CurrencyCatalog.findByCode(defaultCurrency)
+        ?: CurrencyCatalog.findByCode(CurrencyCatalog.DEFAULT_CURRENCY_CODE)
+    val displayText = if (selectedOption != null) {
+        "${selectedOption.code} — ${selectedOption.nameEs}"
+    } else {
+        defaultCurrency
+    }
+    val isDefaultFavorite = defaultCurrency in favoriteCurrencies
+
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.testTag("settings_currency_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CurrencyExchange,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_currency_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_currency_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = !expanded },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    OutlinedTextField(
+                        value = displayText,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(stringResource(R.string.settings_currency_dropdown_label)) },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        singleLine = true,
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                            .testTag("settings_currency_dropdown")
+                    )
+
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        if (partitioned.favorites.isNotEmpty()) {
+                            Text(
+                                text = "Favoritas",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .testTag("settings_favorites_section")
+                            )
+                            partitioned.favorites.forEach { option ->
+                                SettingsCurrencyDropdownItem(
+                                    option = option,
+                                    isDefault = option.code == defaultCurrency,
+                                    isFavorite = true,
+                                    itemTag = "settings_fav_currency_${option.code}",
+                                    starTag = "settings_fav_star_${option.code}",
+                                    onSelect = {
+                                        onSelectDefaultCurrency(option.code)
+                                        expanded = false
+                                    },
+                                    onToggleFavorite = { onToggleFavoriteCurrency(option.code) }
+                                )
+                            }
+                            HorizontalDivider()
+                        }
+
+                        Text(
+                            text = "Todas",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag("settings_all_section")
+                        )
+                        partitioned.all.forEach { option ->
+                            SettingsCurrencyDropdownItem(
+                                option = option,
+                                isDefault = option.code == defaultCurrency,
+                                isFavorite = option.code in favoriteCurrencies,
+                                itemTag = "settings_currency_${option.code}",
+                                starTag = "settings_star_${option.code}",
+                                onSelect = {
+                                    onSelectDefaultCurrency(option.code)
+                                    expanded = false
+                                },
+                                onToggleFavorite = { onToggleFavoriteCurrency(option.code) }
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = { onToggleFavoriteCurrency(defaultCurrency) },
+                    modifier = Modifier.testTag("settings_default_currency_star")
+                ) {
+                    Icon(
+                        imageVector = if (isDefaultFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (isDefaultFavorite) {
+                            "Quitar $defaultCurrency de favoritas"
+                        } else {
+                            "Marcar $defaultCurrency como favorita"
+                        },
+                        tint = if (isDefaultFavorite) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+
+            if (partitioned.favorites.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Favoritas rápidas",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        partitioned.favorites.forEach { option ->
+                            val isSelected = option.code == defaultCurrency
+                            InputChip(
+                                selected = isSelected,
+                                onClick = { onSelectDefaultCurrency(option.code) },
+                                label = { Text(option.code) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                modifier = Modifier.testTag("settings_quick_fav_${option.code}")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCurrencyDropdownItem(
+    option: CurrencyOption,
+    isDefault: Boolean,
+    isFavorite: Boolean,
+    itemTag: String,
+    starTag: String,
+    onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = if (isDefault) "${option.code} — ${option.nameEs} (Predeterminada)" else "${option.code} — ${option.nameEs}",
+                fontWeight = if (isDefault) FontWeight.SemiBold else FontWeight.Normal
+            )
+        },
+        leadingIcon = if (isDefault) {
+            {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Predeterminada",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else null,
+        trailingIcon = {
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.testTag(starTag)
+            ) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                    contentDescription = if (isFavorite) "Quitar ${option.code} de favoritas" else "Marcar ${option.code} como favorita",
+                    tint = if (isFavorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        },
+        onClick = onSelect,
+        modifier = Modifier.testTag(itemTag)
+    )
+}
+
+@Composable
+private fun ExportFormatSettingsCard(
+    preferredExportFormat: ExportFormat,
+    onSelectExportFormat: (ExportFormat) -> Unit
+) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.testTag("settings_export_format_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Formato de exportación preferido",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = "Se usará como opción inicial en Reportes; podrás cambiarlo puntualmente al exportar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ExportFormat.entries.forEachIndexed { index, format ->
+                    val selected = preferredExportFormat == format
+                    SegmentedButton(
+                        selected = selected,
+                        onClick = { onSelectExportFormat(format) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = ExportFormat.entries.size
+                        ),
+                        icon = {
+                            Icon(
+                                imageVector = if (format == ExportFormat.PDF) {
+                                    Icons.Rounded.PictureAsPdf
+                                } else {
+                                    Icons.Rounded.Description
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("settings_format_${format.name}")
+                    ) {
+                        Text(format.label)
+                    }
                 }
             }
         }
