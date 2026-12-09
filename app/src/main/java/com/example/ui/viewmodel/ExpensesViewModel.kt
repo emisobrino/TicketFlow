@@ -5,6 +5,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.NoOpNotificationDispatcher
+import com.example.core.TicketFlowNotificationDispatcher
 import com.example.data.model.CategoryBreakdown
 import com.example.data.model.CurrencyCatalog
 import com.example.data.model.CurrencySummary
@@ -21,6 +23,7 @@ import com.example.data.model.ExportFormat
 import com.example.data.model.RecurringBillReminder
 import com.example.data.model.RecurringReminderStatus
 import com.example.data.preferences.InMemoryUserPreferencesStore
+import com.example.data.preferences.NotificationSettings
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.AttachmentStorage
@@ -179,7 +182,8 @@ class ExpensesViewModel(
     private val preferencesStore: UserPreferencesStore = InMemoryUserPreferencesStore(),
     private val preferenceScopeKey: String = currentUserId,
     private val currentDateProvider: () -> Date = { Date() },
-    private val attachmentStorage: AttachmentStorage = NoOpAttachmentStorage
+    private val attachmentStorage: AttachmentStorage = NoOpAttachmentStorage,
+    private val notificationDispatcher: TicketFlowNotificationDispatcher = NoOpNotificationDispatcher
 ) : ViewModel() {
 
     private val _filters = MutableStateFlow(ExpenseFilters())
@@ -515,6 +519,31 @@ class ExpensesViewModel(
             preferencesStore.setMonthlySpendingLimit(preferenceScopeKey, limit)
             _events.tryEmit("Límite mensual actualizado")
         }
+    }
+
+    fun updateNotificationSettings(transform: (NotificationSettings) -> NotificationSettings) {
+        viewModelScope.launch {
+            preferencesStore.updateNotificationSettings(preferenceScopeKey, transform)
+        }
+    }
+
+    fun emitNotificationMessage(message: String) {
+        _events.tryEmit(message)
+    }
+
+    fun evaluateNotificationsIfReady(
+        data: DashboardViewData,
+        settings: NotificationSettings
+    ) {
+        if (data.uiState !is ExpensesUiState.Success) return
+        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(currentDateProvider())
+        notificationDispatcher.evaluateAndDispatch(
+            scopeKey = preferenceScopeKey,
+            settings = settings,
+            reminders = data.recurringReminders,
+            spendingLimitStatus = data.spendingLimitStatus,
+            todayIso = todayIso
+        )
     }
 
     fun resetPreferences() {

@@ -36,7 +36,23 @@
     <string name="settings_title">Ajustes</string>
     <string name="settings_reset_action">Restablecer preferencias</string>
     <string name="settings_reset_title">¿Restablecer preferencias?</string>
-    <string name="settings_reset_message">Se volverá a UYU, sin favoritas y formato CSV para esta sesión. Tus recibos y gastos no se eliminarán.</string>
+    <string name="settings_reset_message">Se volverá a UYU, sin favoritas, formato CSV y notificaciones por defecto para esta sesión. Tus recibos y gastos no se eliminarán.</string>
+    <string name="settings_notifications_title">Notificaciones</string>
+    <string name="settings_notifications_subtitle">Configura avisos de vencimientos recurrentes y alertas de presupuesto mensual.</string>
+    <string name="settings_notifications_master">Activar notificaciones</string>
+    <string name="settings_notifications_master_desc">Recibe avisos locales sin necesidad de conexión</string>
+    <string name="settings_notifications_due_title">Vencimientos recurrentes</string>
+    <string name="settings_notifications_due_desc">Avisa cuando un gasto mensual esté próximo a vencer o vencido</string>
+    <string name="settings_notifications_due_days_label">Anticipación del recordatorio</string>
+    <string name="settings_notifications_budget_title">Alertas de límite mensual</string>
+    <string name="settings_notifications_budget_desc">Avisa cuando alcances el umbral configurado o superes el límite</string>
+    <string name="settings_notifications_budget_threshold_label">Umbral de alerta</string>
+    <string name="settings_notifications_test">Probar notificación</string>
+    <string name="settings_notifications_system">Ajustes del sistema</string>
+    <string name="settings_notifications_grant_permission">Conceder permiso</string>
+    <string name="settings_notifications_permission_needed">Permiso del sistema pendiente para mostrar notificaciones en este dispositivo.</string>
+    <string name="settings_notifications_permission_granted">Notificaciones permitidas en el sistema</string>
+    <string name="settings_notifications_disabled_os">Las notificaciones están bloqueadas en los ajustes del sistema.</string>
 
     <string name="scan_sheet_title">Registrar nuevo gasto</string>
     <string name="scan_option_camera">Tomar foto del recibo</string>

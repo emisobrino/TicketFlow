@@ -78,6 +78,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.core.AndroidNotificationDispatcher
 import com.example.core.LocalTestSessionStore
 import com.example.core.authStateFlow
 import com.example.core.signOutUser
@@ -215,7 +216,8 @@ private fun AuthenticatedShell(
                         userId = session.userId,
                         isLocalTest = session.isLocalTest
                     ),
-                    attachmentStorage = AndroidReceiptAttachmentStorage(app)
+                    attachmentStorage = AndroidReceiptAttachmentStorage(app),
+                    notificationDispatcher = AndroidNotificationDispatcher(app)
                 )
             }
         }
@@ -243,6 +245,18 @@ private fun AuthenticatedShell(
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
+    }
+
+    LaunchedEffect(
+        viewData.uiState,
+        viewData.recurringReminders,
+        viewData.spendingLimitStatus,
+        userPreferences.notificationSettings
+    ) {
+        viewModel.evaluateNotificationsIfReady(
+            data = viewData,
+            settings = userPreferences.notificationSettings
+        )
     }
 
     if (currentTab != AppTab.DASHBOARD && selectedExpense == null && !showSettings) {
@@ -558,6 +572,8 @@ private fun AuthenticatedShell(
                     onSelectDefaultCurrency = viewModel::setDefaultCurrency,
                     onToggleFavoriteCurrency = viewModel::toggleFavoriteCurrency,
                     onSelectExportFormat = viewModel::setPreferredExportFormat,
+                    onUpdateNotificationSettings = viewModel::updateNotificationSettings,
+                    onShowMessage = viewModel::emitNotificationMessage,
                     onResetPreferences = viewModel::resetPreferences,
                     onBack = { showSettings = false }
                 )
