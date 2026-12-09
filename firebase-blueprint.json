@@ -75,6 +75,22 @@
           "enum": ["AI_SCAN", "MANUAL"],
           "description": "Origen del registro."
         },
+        "recurring": {
+          "type": "boolean",
+          "description": "Indica si el gasto se repite mensualmente."
+        },
+        "dueDayOfMonth": {
+          "type": "integer",
+          "description": "Día de vencimiento mensual (1 a 31) si es recurrente."
+        },
+        "attachmentUri": {
+          "type": "string",
+          "description": "URI local persistida del comprobante adjunto."
+        },
+        "attachmentMimeType": {
+          "type": "string",
+          "description": "Tipo MIME del comprobante adjunto (imagen o PDF)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

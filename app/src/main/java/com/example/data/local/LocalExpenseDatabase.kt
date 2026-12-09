@@ -39,7 +39,11 @@ data class LocalExpenseEntity(
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
     val syncStatus: String = SyncStatus.SYNCED.name,
-    val lastSyncError: String? = null
+    val lastSyncError: String? = null,
+    val recurring: Boolean = false,
+    val dueDayOfMonth: Int? = null,
+    val attachmentUri: String? = null,
+    val attachmentMimeType: String? = null
 ) {
     fun toDomainModel(): Expense {
         val items = try {
@@ -66,6 +70,10 @@ data class LocalExpenseEntity(
             notes = notes,
             lineItemsSummary = items,
             source = source,
+            recurring = recurring,
+            dueDayOfMonth = dueDayOfMonth,
+            attachmentUri = attachmentUri,
+            attachmentMimeType = attachmentMimeType,
             createdAt = Timestamp(Date(createdAtMillis)),
             updatedAt = Timestamp(Date(updatedAtMillis)),
             syncStatus = syncStatus
@@ -105,7 +113,7 @@ interface LocalExpenseDao {
 
 @Database(
     entities = [LocalExpenseEntity::class, Receipt::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class TicketFlowDatabase : RoomDatabase() {
@@ -143,6 +151,23 @@ abstract class TicketFlowDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE local_expenses ADD COLUMN recurring INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE local_expenses ADD COLUMN dueDayOfMonth INTEGER"
+                )
+                db.execSQL(
+                    "ALTER TABLE local_expenses ADD COLUMN attachmentUri TEXT"
+                )
+                db.execSQL(
+                    "ALTER TABLE local_expenses ADD COLUMN attachmentMimeType TEXT"
+                )
+            }
+        }
+
         fun getInstance(context: Context): TicketFlowDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -150,7 +175,7 @@ abstract class TicketFlowDatabase : RoomDatabase() {
                     TicketFlowDatabase::class.java,
                     "ticketflow_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

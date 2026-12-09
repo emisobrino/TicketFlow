@@ -72,6 +72,10 @@ service cloud.firestore {
              (data.lineItemsSummary.size() == 0 || data.lineItemsSummary[0] is string) &&
              (!('projectTag' in data) || (data.projectTag is string && data.projectTag.size() <= 60)) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('recurring' in data) || data.recurring is bool) &&
+             (!('dueDayOfMonth' in data) || (data.dueDayOfMonth is int && data.dueDayOfMonth >= 1 && data.dueDayOfMonth <= 31)) &&
+             (!('attachmentUri' in data) || (data.attachmentUri is string && data.attachmentUri.size() >= 1 && data.attachmentUri.size() <= 500)) &&
+             (!('attachmentMimeType' in data) || (data.attachmentMimeType is string && data.attachmentMimeType.size() >= 1 && data.attachmentMimeType.size() <= 100)) &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
@@ -94,7 +98,8 @@ service cloud.firestore {
                          'userId', 'merchantName', 'totalAmount', 'taxAmount',
                          'subtotalAmount', 'currency', 'category', 'receiptDate',
                          'monthKey', 'deductible', 'source', 'lineItemsSummary',
-                         'projectTag', 'notes', 'createdAt', 'updatedAt'
+                         'projectTag', 'notes', 'recurring', 'dueDayOfMonth',
+                         'attachmentUri', 'attachmentMimeType', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidExpense(incoming(), userId);
 
@@ -108,12 +113,14 @@ service cloud.firestore {
                          'userId', 'merchantName', 'totalAmount', 'taxAmount',
                          'subtotalAmount', 'currency', 'category', 'receiptDate',
                          'monthKey', 'deductible', 'source', 'lineItemsSummary',
-                         'projectTag', 'notes', 'createdAt', 'updatedAt'
+                         'projectTag', 'notes', 'recurring', 'dueDayOfMonth',
+                         'attachmentUri', 'attachmentMimeType', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'merchantName', 'totalAmount', 'taxAmount', 'subtotalAmount',
                          'currency', 'category', 'receiptDate', 'monthKey',
                          'deductible', 'lineItemsSummary', 'projectTag', 'notes',
+                         'recurring', 'dueDayOfMonth', 'attachmentUri', 'attachmentMimeType',
                          'updatedAt'
                        ]);
 

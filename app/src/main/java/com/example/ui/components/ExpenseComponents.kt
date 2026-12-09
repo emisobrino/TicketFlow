@@ -18,13 +18,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -454,29 +458,90 @@ fun ExpenseListItemCard(
                     )
                 }
 
-                if (!expense.projectTag.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(6.dp)
+                if (!expense.projectTag.isNullOrBlank() || expense.recurring || !expense.attachmentUri.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                modifier = Modifier.size(12.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = expense.projectTag,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        if (!expense.projectTag.isNullOrBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FolderOpen,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = expense.projectTag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        if (expense.recurring) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("expense_recurring_badge_${expense.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.EventRepeat,
+                                        contentDescription = "Gasto recurrente",
+                                        modifier = Modifier.size(12.dp),
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        text = "Día ${expense.dueDayOfMonth ?: 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+                        if (!expense.attachmentUri.isNullOrBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("expense_attachment_badge_${expense.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (expense.attachmentMimeType.equals("application/pdf", ignoreCase = true)) {
+                                            Icons.Rounded.PictureAsPdf
+                                        } else {
+                                            Icons.Rounded.AttachFile
+                                        },
+                                        contentDescription = "Comprobante adjunto",
+                                        modifier = Modifier.size(12.dp),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = "Adjunto",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -603,6 +668,7 @@ fun ExpenseDetailContent(
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showAttachmentViewer by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -660,6 +726,12 @@ fun ExpenseDetailContent(
                     "Origen",
                     if (expense.parsedSource == ExpenseSource.AI_SCAN) "Escaneado con IA" else "Carga manual"
                 )
+                if (expense.recurring) {
+                    DetailRow(
+                        "Recurrencia",
+                        "Mensual (vencimiento día ${expense.dueDayOfMonth ?: 1})"
+                    )
+                }
                 DetailRow(
                     "Sincronización",
                     when (expense.parsedSyncStatus) {
@@ -667,6 +739,29 @@ fun ExpenseDetailContent(
                         SyncStatus.PENDING_CREATE -> "Pendiente de subir (Room)"
                         SyncStatus.PENDING_UPDATE -> "Actualización pendiente (Room)"
                         SyncStatus.PENDING_DELETE -> "Eliminación pendiente (Room)"
+                    }
+                )
+            }
+        }
+
+        if (!expense.attachmentUri.isNullOrBlank()) {
+            OutlinedButton(
+                onClick = { showAttachmentViewer = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("detail_view_attachment_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Visibility,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (expense.attachmentMimeType.equals("application/pdf", ignoreCase = true)) {
+                        "Ver comprobante PDF original"
+                    } else {
+                        "Ver comprobante original"
                     }
                 )
             }
@@ -758,6 +853,15 @@ fun ExpenseDetailContent(
                     Text("Cancelar")
                 }
             }
+        )
+    }
+
+    if (showAttachmentViewer && !expense.attachmentUri.isNullOrBlank()) {
+        ReceiptAttachmentViewerDialog(
+            attachmentUri = expense.attachmentUri,
+            attachmentMimeType = expense.attachmentMimeType,
+            title = expense.merchantName,
+            onDismiss = { showAttachmentViewer = false }
         )
     }
 }

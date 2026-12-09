@@ -56,7 +56,11 @@ class LocalExpenseRepository(
                 source = normalized.source.name,
                 createdAtMillis = now,
                 updatedAtMillis = now,
-                syncStatus = SyncStatus.SYNCED.name
+                syncStatus = SyncStatus.SYNCED.name,
+                recurring = normalized.recurring,
+                dueDayOfMonth = normalized.dueDayOfMonth,
+                attachmentUri = normalized.attachmentUri,
+                attachmentMimeType = normalized.attachmentMimeType
             )
             dao.upsertExpense(entity)
             Result.success(id)
@@ -90,7 +94,11 @@ class LocalExpenseRepository(
                 deductible = normalized.deductible,
                 notes = normalized.notes,
                 lineItemsJson = JSONArray(normalized.lineItemsSummary).toString(),
-                updatedAtMillis = System.currentTimeMillis()
+                updatedAtMillis = System.currentTimeMillis(),
+                recurring = normalized.recurring,
+                dueDayOfMonth = normalized.dueDayOfMonth,
+                attachmentUri = normalized.attachmentUri,
+                attachmentMimeType = normalized.attachmentMimeType
             )
             dao.upsertExpense(updated)
             Result.success(Unit)

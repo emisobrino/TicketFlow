@@ -100,15 +100,30 @@ test("Authenticated owner: Kotlin create and partial update payloads succeed", a
     })
   );
 
-  // New categories (RENT, COMMON_EXPENSES, CLOTHING, TECHNOLOGY, CARD_PAYMENT)
+  // New categories (RENT, COMMON_EXPENSES, CLOTHING, TECHNOLOGY, CARD_PAYMENT) + recurring + attachment
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("expenses").doc("exp_rent").set(
-      validCreatePayload(ALICE_UID, { category: "RENT" })
+      validCreatePayload(ALICE_UID, {
+        category: "RENT",
+        recurring: true,
+        dueDayOfMonth: 5,
+        attachmentUri: "file:///data/user/0/com.example/files/receipts/rent_nov.pdf",
+        attachmentMimeType: "application/pdf",
+      })
     )
   );
   await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("expenses").doc("exp_rent").update({
+      recurring: true,
+      dueDayOfMonth: 10,
+      attachmentUri: "file:///data/user/0/com.example/files/receipts/rent_nov_v2.jpg",
+      attachmentMimeType: "image/jpeg",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("expenses").doc("exp_card").set(
-      validCreatePayload(ALICE_UID, { category: "CARD_PAYMENT" })
+      validCreatePayload(ALICE_UID, { category: "CARD_PAYMENT", recurring: false })
     )
   );
 
@@ -160,6 +175,21 @@ test("Rejects @DocumentId id field, ghost fields, future timestamps, and immutab
   // Invalid category must fail
   await assertFails(
     expensesCol.doc("exp_bad_cat").set(validCreatePayload(ALICE_UID, { category: "GAMING" }))
+  );
+
+  // Invalid dueDayOfMonth (0 or 32) must fail
+  await assertFails(
+    expensesCol.doc("exp_bad_day_0").set(validCreatePayload(ALICE_UID, { recurring: true, dueDayOfMonth: 0 }))
+  );
+  await assertFails(
+    expensesCol.doc("exp_bad_day_32").set(validCreatePayload(ALICE_UID, { recurring: true, dueDayOfMonth: 32 }))
+  );
+
+  // Oversized attachmentUri (> 500 chars) must fail
+  await assertFails(
+    expensesCol
+      .doc("exp_big_uri")
+      .set(validCreatePayload(ALICE_UID, { attachmentUri: "file:///" + "a".repeat(500) }))
   );
 
   // Create valid doc, then try mutating immutable createdAt

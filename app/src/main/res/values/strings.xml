@@ -66,4 +66,27 @@
     <string name="spending_limit_dialog_subtitle">Controla cuánto planeas gastar durante el mes en %1$s.</string>
     <string name="spending_limit_input_label">Límite mensual (%1$s)</string>
     <string name="spending_limit_input_error">Ingresa un importe válido mayor a 0.</string>
+
+    <string name="recurring_card_title">Gastos recurrentes y vencimientos</string>
+    <string name="recurring_register_action">Registrar</string>
+    <string name="recurring_edit_cd">Editar importe antes de registrar</string>
+    <string name="recurring_switch_title">Gasto recurrente mensual</string>
+    <string name="recurring_switch_subtitle">Te recordaremos registrarlo cada mes según su vencimiento</string>
+    <string name="recurring_due_day_label">Día de vencimiento (1–31)</string>
+
+    <string name="attachment_section_title">Comprobante adjunto</string>
+    <string name="attachment_view_button">Ver comprobante original</string>
+    <string name="attachment_attach_photo">Adjuntar foto</string>
+    <string name="attachment_attach_pdf">Adjuntar PDF</string>
+    <string name="attachment_remove_action">Quitar</string>
+    <string name="attachment_missing_title">Archivo no disponible</string>
+    <string name="attachment_missing_subtitle">El comprobante original fue guardado en otro dispositivo o eliminado del almacenamiento local.</string>
+
+    <string name="trends_card_title">Comparativa y tendencias</string>
+    <string name="trends_month_vs_prev">Este mes vs. mes anterior</string>
+    <string name="trends_six_months_title">Evolución últimos 6 meses</string>
+
+    <string name="duplicate_dialog_title">Posible comprobante duplicado</string>
+    <string name="duplicate_dialog_review">Revisar datos</string>
+    <string name="duplicate_dialog_save_anyway">Guardar de todas formas</string>
 </resources>

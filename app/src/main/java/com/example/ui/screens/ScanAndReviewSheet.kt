@@ -20,6 +20,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,14 +45,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -73,6 +79,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -111,8 +118,12 @@ import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.repository.ExpenseDataSupport
 import com.example.data.repository.ReceiptAiRepository
+import com.example.ui.components.ReceiptAttachmentViewerDialog
+import com.example.ui.components.formatCurrencyWithCode
+import com.example.ui.components.formatReadableDate
 import com.example.ui.components.icon
 import com.example.ui.theme.HeroAmberGlow
+import com.example.ui.viewmodel.DuplicateSavePrompt
 import com.example.ui.viewmodel.ScanUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -124,12 +135,15 @@ import java.util.Locale
 fun ScanAndReviewSheet(
     scanState: ScanUiState,
     favoriteCurrencies: Set<String> = emptySet(),
+    duplicatePrompt: DuplicateSavePrompt? = null,
     onDismiss: () -> Unit,
     onImageSelected: (Uri) -> Unit,
     onStartManual: () -> Unit,
-    onSaveDraft: (ExpenseDraftInput, String?, Uri?) -> Unit
+    onSaveDraft: (ExpenseDraftInput, String?, Uri?) -> Unit,
+    onConfirmDuplicateSave: () -> Unit = {},
+    onDismissDuplicatePrompt: () -> Unit = {}
 ) {
-    if (scanState is ScanUiState.Idle) return
+    if (scanState is ScanUiState.Idle && duplicatePrompt == null) return
 
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -351,7 +365,10 @@ fun ScanAndReviewSheet(
                         isSaving = false,
                         favoriteCurrencies = favoriteCurrencies,
                         onSave = { updated ->
-                            onSaveDraft(updated, scanState.editingExpenseId, scanState.previewUri)
+                            val resolvedUri = updated.attachmentUri?.let { raw ->
+                                runCatching { Uri.parse(raw) }.getOrNull()
+                            }
+                            onSaveDraft(updated, scanState.editingExpenseId, resolvedUri)
                         }
                     )
                 }
@@ -373,6 +390,14 @@ fun ScanAndReviewSheet(
                 }
             }
         }
+    }
+
+    if (duplicatePrompt != null) {
+        DuplicateReceiptAlertDialog(
+            prompt = duplicatePrompt,
+            onReview = onDismissDuplicatePrompt,
+            onConfirmSave = onConfirmDuplicateSave
+        )
     }
 }
 
@@ -556,6 +581,39 @@ internal fun ReceiptReviewForm(
     var selectedCategory by remember(initialDraft) { mutableStateOf(initialDraft.category) }
     var projectTag by remember(initialDraft) { mutableStateOf(initialDraft.projectTag) }
     var deductible by remember(initialDraft) { mutableStateOf(initialDraft.deductible) }
+    var recurring by remember(initialDraft) { mutableStateOf(initialDraft.recurring) }
+    var dueDayText by remember(initialDraft) {
+        mutableStateOf(
+            initialDraft.dueDayOfMonth?.toString()
+                ?: initialDraft.receiptDate.takeIf { it.length >= 10 }?.substring(8, 10)?.toIntOrNull()?.toString()
+                ?: "1"
+        )
+    }
+    var attachmentUriString by remember(initialDraft, previewUri) {
+        mutableStateOf(initialDraft.attachmentUri ?: previewUri?.toString())
+    }
+    var attachmentMimeType by remember(initialDraft) {
+        mutableStateOf(initialDraft.attachmentMimeType)
+    }
+    var showAttachmentViewer by remember { mutableStateOf(false) }
+
+    val attachPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            attachmentUriString = uri.toString()
+            attachmentMimeType = "image/jpeg"
+        }
+    }
+    val attachPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            attachmentUriString = uri.toString()
+            attachmentMimeType = "application/pdf"
+        }
+    }
+
     var notes by remember(initialDraft) { mutableStateOf(initialDraft.notes) }
     val lineItems = remember(initialDraft) {
         mutableStateListOf<String>().apply { addAll(initialDraft.lineItemsSummary) }
@@ -574,15 +632,111 @@ internal fun ReceiptReviewForm(
             style = MaterialTheme.typography.headlineSmall
         )
 
-        if (previewUri != null) {
-            ReceiptPreviewMedia(
-                previewUri = previewUri,
-                contentDescription = "Vista previa del recibo escaneado",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(120.dp)
-                    .clip(MaterialTheme.shapes.medium)
-            )
+        val activeAttachmentUri = attachmentUriString?.let { raw ->
+            runCatching { Uri.parse(raw) }.getOrNull()
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("form_attachment_section")
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AttachFile,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.attachment_section_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                    if (activeAttachmentUri != null) {
+                        TextButton(
+                            onClick = {
+                                attachmentUriString = null
+                                attachmentMimeType = null
+                            },
+                            modifier = Modifier.testTag("form_remove_attachment_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.attachment_remove_action))
+                        }
+                    }
+                }
+
+                if (activeAttachmentUri != null) {
+                    ReceiptPreviewMedia(
+                        previewUri = activeAttachmentUri,
+                        contentDescription = "Vista previa del comprobante adjunto",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable { showAttachmentViewer = true }
+                            .testTag("form_attachment_preview")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            attachPhotoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("form_attach_gallery_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.attachment_attach_photo))
+                    }
+                    OutlinedButton(
+                        onClick = { attachPdfLauncher.launch(arrayOf("application/pdf")) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("form_attach_pdf_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.attachment_attach_pdf))
+                    }
+                }
+            }
         }
 
         if (!initialDraft.confidenceNote.isNullOrBlank()) {
@@ -753,6 +907,76 @@ internal fun ReceiptReviewForm(
             }
         }
 
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            shape = MaterialTheme.shapes.small
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EventRepeat,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.recurring_switch_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(R.string.recurring_switch_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = recurring,
+                        onCheckedChange = { enabled ->
+                            recurring = enabled
+                            if (enabled && dueDayText.isBlank()) {
+                                val fallbackDay = receiptDate.takeIf { it.length >= 10 }
+                                    ?.substring(8, 10)?.toIntOrNull()?.coerceIn(1, 31) ?: 1
+                                dueDayText = fallbackDay.toString()
+                            }
+                        },
+                        modifier = Modifier.testTag("form_recurring_switch")
+                    )
+                }
+
+                if (recurring) {
+                    OutlinedTextField(
+                        value = dueDayText,
+                        onValueChange = { input ->
+                            dueDayText = input.filter { it.isDigit() }.take(2)
+                        },
+                        label = { Text(stringResource(R.string.recurring_due_day_label)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("form_due_day_input")
+                    )
+                }
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = "Conceptos (${lineItems.size}/25)",
@@ -843,6 +1067,13 @@ internal fun ReceiptReviewForm(
                 val parsedSubtotal = ExpenseDataSupport.parseDecimalAmount(subtotalText)
                     ?: ((parsedTotal ?: 0.0) - (parsedTax ?: 0.0)).coerceAtLeast(0.0)
 
+                val parsedDueDay = if (recurring) {
+                    val day = dueDayText.trim().toIntOrNull()
+                    if (day == null || day !in 1..31) -1 else day
+                } else {
+                    null
+                }
+
                 when {
                     merchantName.isBlank() -> {
                         validationError = "Ingresa el nombre del comercio."
@@ -855,6 +1086,9 @@ internal fun ReceiptReviewForm(
                     }
                     !ExpenseDataSupport.isValidIsoDate(receiptDate) -> {
                         validationError = "La fecha debe seguir el formato AAAA-MM-DD."
+                    }
+                    recurring && parsedDueDay !in 1..31 -> {
+                        validationError = "Ingresa un día de vencimiento entre 1 y 31."
                     }
                     else -> {
                         validationError = null
@@ -872,7 +1106,11 @@ internal fun ReceiptReviewForm(
                                 notes = notes.trim(),
                                 lineItemsSummary = lineItems.toList(),
                                 source = initialDraft.source,
-                                confidenceNote = initialDraft.confidenceNote
+                                confidenceNote = initialDraft.confidenceNote,
+                                recurring = recurring,
+                                dueDayOfMonth = parsedDueDay,
+                                attachmentUri = attachmentUriString,
+                                attachmentMimeType = attachmentMimeType
                             )
                         )
                     }
@@ -889,6 +1127,92 @@ internal fun ReceiptReviewForm(
             )
         }
     }
+
+    if (showAttachmentViewer && !attachmentUriString.isNullOrBlank()) {
+        ReceiptAttachmentViewerDialog(
+            attachmentUri = attachmentUriString!!,
+            attachmentMimeType = attachmentMimeType,
+            title = merchantName.ifBlank { "Comprobante" },
+            onDismiss = { showAttachmentViewer = false }
+        )
+    }
+}
+
+@Composable
+private fun DuplicateReceiptAlertDialog(
+    prompt: DuplicateSavePrompt,
+    onReview: () -> Unit,
+    onConfirmSave: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onReview,
+        modifier = Modifier.testTag("duplicate_warning_dialog"),
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary
+            )
+        },
+        title = {
+            Text(text = stringResource(R.string.duplicate_dialog_title))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Encontramos comprobantes muy similares ya registrados. Revisa si es un gasto repetido antes de guardar:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                prompt.matches.forEach { match ->
+                    val existing = match.existingExpense
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = existing.merchantName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${formatCurrencyWithCode(existing.totalAmount, existing.currency)} • ${formatReadableDate(existing.receiptDate)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = match.reasonEs,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmSave,
+                modifier = Modifier.testTag("duplicate_dialog_confirm_button")
+            ) {
+                Text(stringResource(R.string.duplicate_dialog_save_anyway))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onReview,
+                modifier = Modifier.testTag("duplicate_dialog_review_button")
+            ) {
+                Text(stringResource(R.string.duplicate_dialog_review))
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

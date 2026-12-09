@@ -75,7 +75,11 @@ data class NormalizedExpenseInput(
     val deductible: Boolean,
     val notes: String?,
     val lineItemsSummary: List<String>,
-    val source: ExpenseSource
+    val source: ExpenseSource,
+    val recurring: Boolean = false,
+    val dueDayOfMonth: Int? = null,
+    val attachmentUri: String? = null,
+    val attachmentMimeType: String? = null
 )
 
 object ExpenseDataSupport {
@@ -112,6 +116,21 @@ object ExpenseDataSupport {
             .filter { it.isNotEmpty() }
             .take(25)
 
+        val dayFromDate = date.substring(8, 10).toIntOrNull()?.coerceIn(1, 31) ?: 1
+        val dueDay = if (draft.recurring) {
+            val candidate = draft.dueDayOfMonth ?: dayFromDate
+            require(candidate in 1..31) { "El día de vencimiento debe estar entre 1 y 31." }
+            candidate
+        } else {
+            null
+        }
+        val attachmentUri = draft.attachmentUri?.trim()?.take(500)?.ifBlank { null }
+        val attachmentMime = if (attachmentUri != null) {
+            draft.attachmentMimeType?.trim()?.take(100)?.ifBlank { null }
+        } else {
+            null
+        }
+
         return NormalizedExpenseInput(
             merchantName = merchant,
             totalAmount = roundTwoDecimals(draft.totalAmount),
@@ -125,7 +144,11 @@ object ExpenseDataSupport {
             deductible = draft.deductible,
             notes = notes,
             lineItemsSummary = items,
-            source = draft.source
+            source = draft.source,
+            recurring = draft.recurring,
+            dueDayOfMonth = dueDay,
+            attachmentUri = attachmentUri,
+            attachmentMimeType = attachmentMime
         )
     }
 

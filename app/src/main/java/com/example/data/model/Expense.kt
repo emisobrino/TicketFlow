@@ -91,6 +91,10 @@ data class Expense(
     val notes: String? = null,
     val lineItemsSummary: List<String> = emptyList(),
     val source: String = ExpenseSource.AI_SCAN.name,
+    val recurring: Boolean = false,
+    val dueDayOfMonth: Int? = null,
+    val attachmentUri: String? = null,
+    val attachmentMimeType: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
     @get:Exclude val syncStatus: String = SyncStatus.SYNCED.name
@@ -119,7 +123,11 @@ data class ExpenseDraftInput(
     val notes: String,
     val lineItemsSummary: List<String>,
     val source: ExpenseSource,
-    val confidenceNote: String? = null
+    val confidenceNote: String? = null,
+    val recurring: Boolean = false,
+    val dueDayOfMonth: Int? = null,
+    val attachmentUri: String? = null,
+    val attachmentMimeType: String? = null
 )
 
 data class CategoryBreakdown(

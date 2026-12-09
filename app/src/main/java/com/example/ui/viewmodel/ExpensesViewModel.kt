@@ -8,17 +8,24 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.CategoryBreakdown
 import com.example.data.model.CurrencyCatalog
 import com.example.data.model.CurrencySummary
+import com.example.data.model.CurrencyTrendsData
+import com.example.data.model.DuplicateMatch
 import com.example.data.model.Expense
+import com.example.data.model.ExpenseAnalyticsCalculator
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseDraftInput
 import com.example.data.model.ExpenseSource
 import com.example.data.model.ExpenseSummary
 import com.example.data.model.ExportFilterSnapshot
 import com.example.data.model.ExportFormat
+import com.example.data.model.RecurringBillReminder
+import com.example.data.model.RecurringReminderStatus
 import com.example.data.preferences.InMemoryUserPreferencesStore
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesStore
+import com.example.data.repository.AttachmentStorage
 import com.example.data.repository.ExpenseStore
+import com.example.data.repository.NoOpAttachmentStorage
 import com.example.data.repository.ReceiptAiRepository
 import com.example.ui.components.formatMonthLabel
 import com.example.ui.components.formatReadableDate
@@ -144,6 +151,13 @@ private sealed interface CurrentMonthTotalsUiState {
     data class Error(val message: String) : CurrentMonthTotalsUiState
 }
 
+data class DuplicateSavePrompt(
+    val draft: ExpenseDraftInput,
+    val editingExpenseId: String?,
+    val previewUri: Uri?,
+    val matches: List<DuplicateMatch>
+)
+
 data class DashboardViewData(
     val uiState: ExpensesUiState,
     val filteredExpenses: List<Expense>,
@@ -153,7 +167,9 @@ data class DashboardViewData(
     val filters: ExpenseFilters,
     val currentMonthKey: String = "",
     val currentMonthSummary: ExpenseSummary = ExpenseSummary(),
-    val spendingLimitStatus: MonthlySpendingLimitStatus = MonthlySpendingLimitStatus()
+    val spendingLimitStatus: MonthlySpendingLimitStatus = MonthlySpendingLimitStatus(),
+    val recurringReminders: List<RecurringBillReminder> = emptyList(),
+    val currencyTrends: List<CurrencyTrendsData> = emptyList()
 )
 
 class ExpensesViewModel(
@@ -162,7 +178,8 @@ class ExpensesViewModel(
     private val currentUserId: String,
     private val preferencesStore: UserPreferencesStore = InMemoryUserPreferencesStore(),
     private val preferenceScopeKey: String = currentUserId,
-    private val currentDateProvider: () -> Date = { Date() }
+    private val currentDateProvider: () -> Date = { Date() },
+    private val attachmentStorage: AttachmentStorage = NoOpAttachmentStorage
 ) : ViewModel() {
 
     private val _filters = MutableStateFlow(ExpenseFilters())
@@ -173,6 +190,9 @@ class ExpensesViewModel(
 
     private val _selectedExpense = MutableStateFlow<Expense?>(null)
     val selectedExpense: StateFlow<Expense?> = _selectedExpense.asStateFlow()
+
+    private val _pendingDuplicatePrompt = MutableStateFlow<DuplicateSavePrompt?>(null)
+    val pendingDuplicatePrompt: StateFlow<DuplicateSavePrompt?> = _pendingDuplicatePrompt.asStateFlow()
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
@@ -328,6 +348,18 @@ class ExpensesViewModel(
             }
         }
 
+        val referenceDate = currentDateProvider()
+        val recurringReminders = ExpenseAnalyticsCalculator.buildRecurringReminders(
+            expenses = all,
+            referenceDate = referenceDate
+        )
+        val currencyTrends = ExpenseAnalyticsCalculator.buildCurrencyTrends(
+            expenses = all,
+            referenceDate = referenceDate,
+            preferredCurrency = trackedCurrency,
+            monthsCount = 6
+        )
+
         DashboardViewData(
             uiState = state,
             filteredExpenses = filtered,
@@ -337,7 +369,9 @@ class ExpensesViewModel(
             filters = activeFilters,
             currentMonthKey = currentMonthKey,
             currentMonthSummary = currentMonthSummary,
-            spendingLimitStatus = spendingLimitStatus
+            spendingLimitStatus = spendingLimitStatus,
+            recurringReminders = recurringReminders,
+            currencyTrends = currencyTrends
         )
     }.stateIn(
         scope = viewModelScope,
@@ -445,10 +479,12 @@ class ExpensesViewModel(
     }
 
     fun openScanPicker() {
+        _pendingDuplicatePrompt.value = null
         _scanState.value = ScanUiState.PickingSource
     }
 
     fun dismissScanSheet() {
+        _pendingDuplicatePrompt.value = null
         _scanState.value = ScanUiState.Idle
     }
 
@@ -489,6 +525,7 @@ class ExpensesViewModel(
     }
 
     fun startManualDraft() {
+        _pendingDuplicatePrompt.value = null
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(currentDateProvider())
         val preferredCurrency = preferencesStore.getPreferences(preferenceScopeKey)
             .defaultCurrency
@@ -512,7 +549,11 @@ class ExpensesViewModel(
     }
 
     fun startEditing(expense: Expense) {
+        _pendingDuplicatePrompt.value = null
         _selectedExpense.value = null
+        val existingUri = expense.attachmentUri?.let { raw ->
+            runCatching { Uri.parse(raw) }.getOrNull()
+        }
         _scanState.value = ScanUiState.Reviewing(
             draft = ExpenseDraftInput(
                 merchantName = expense.merchantName,
@@ -526,21 +567,93 @@ class ExpensesViewModel(
                 deductible = expense.deductible,
                 notes = expense.notes.orEmpty(),
                 lineItemsSummary = expense.lineItemsSummary,
-                source = expense.parsedSource
+                source = expense.parsedSource,
+                recurring = expense.recurring,
+                dueDayOfMonth = expense.dueDayOfMonth,
+                attachmentUri = expense.attachmentUri,
+                attachmentMimeType = expense.attachmentMimeType
             ),
-            previewUri = null,
+            previewUri = existingUri,
             editingExpenseId = expense.id
         )
     }
 
+    fun openRecurringReminderInForm(reminder: RecurringBillReminder) {
+        _pendingDuplicatePrompt.value = null
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(currentDateProvider())
+        val template = reminder.templateExpense
+        _scanState.value = ScanUiState.Reviewing(
+            draft = ExpenseDraftInput(
+                merchantName = template.merchantName,
+                totalAmount = template.totalAmount,
+                taxAmount = template.taxAmount,
+                subtotalAmount = template.subtotalAmount,
+                currency = reminder.currency,
+                category = reminder.category,
+                receiptDate = today,
+                projectTag = template.projectTag.orEmpty(),
+                deductible = template.deductible,
+                notes = template.notes.orEmpty(),
+                lineItemsSummary = template.lineItemsSummary,
+                source = ExpenseSource.MANUAL,
+                confidenceNote = "Plantilla recurrente (vencimiento día ${reminder.dueDayOfMonth}). Verifica el importe del mes.",
+                recurring = true,
+                dueDayOfMonth = reminder.dueDayOfMonth
+            ),
+            previewUri = null,
+            editingExpenseId = null
+        )
+    }
+
+    fun quickRegisterRecurringReminder(reminder: RecurringBillReminder) {
+        if (reminder.status == RecurringReminderStatus.REGISTERED_THIS_MONTH) {
+            _events.tryEmit("Este gasto recurrente ya está registrado este mes.")
+            return
+        }
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(currentDateProvider())
+        val template = reminder.templateExpense
+        val draft = ExpenseDraftInput(
+            merchantName = template.merchantName,
+            totalAmount = template.totalAmount,
+            taxAmount = template.taxAmount,
+            subtotalAmount = template.subtotalAmount,
+            currency = reminder.currency,
+            category = reminder.category,
+            receiptDate = today,
+            projectTag = template.projectTag.orEmpty(),
+            deductible = template.deductible,
+            notes = template.notes.orEmpty(),
+            lineItemsSummary = template.lineItemsSummary,
+            source = ExpenseSource.MANUAL,
+            recurring = true,
+            dueDayOfMonth = reminder.dueDayOfMonth
+        )
+        saveExpense(
+            draft = draft,
+            editingExpenseId = null,
+            previewUri = null,
+            bypassDuplicateCheck = false
+        )
+    }
+
     fun analyzeReceiptImage(context: Context, imageUri: Uri) {
+        _pendingDuplicatePrompt.value = null
+        val appContext = context.applicationContext
         viewModelScope.launch {
             _scanState.value = ScanUiState.Analyzing(imageUri)
-            val result = aiRepository.analyzeReceipt(context, imageUri)
+            val result = aiRepository.analyzeReceipt(appContext, imageUri)
             result.fold(
                 onSuccess = { draft ->
+                    val mime = if (ReceiptAiRepository.isPdfUri(appContext, imageUri)) {
+                        "application/pdf"
+                    } else {
+                        runCatching { appContext.contentResolver.getType(imageUri) }.getOrNull() ?: "image/jpeg"
+                    }
                     _scanState.value = ScanUiState.Reviewing(
-                        draft = draft,
+                        draft = draft.copy(
+                            attachmentUri = imageUri.toString(),
+                            attachmentMimeType = mime
+                        ),
                         previewUri = imageUri,
                         editingExpenseId = null
                     )
@@ -555,16 +668,59 @@ class ExpensesViewModel(
         }
     }
 
-    fun saveExpense(draft: ExpenseDraftInput, editingExpenseId: String?, previewUri: Uri?) {
+    fun saveExpense(
+        draft: ExpenseDraftInput,
+        editingExpenseId: String?,
+        previewUri: Uri?,
+        bypassDuplicateCheck: Boolean = false
+    ) {
+        val currentExpenses = (expensesStream.value as? ExpensesUiState.Success)?.expenses.orEmpty()
+        if (!bypassDuplicateCheck) {
+            val matches = ExpenseAnalyticsCalculator.findPotentialDuplicates(
+                draft = draft,
+                existingExpenses = currentExpenses,
+                excludeExpenseId = editingExpenseId
+            )
+            if (matches.isNotEmpty()) {
+                _pendingDuplicatePrompt.value = DuplicateSavePrompt(
+                    draft = draft,
+                    editingExpenseId = editingExpenseId,
+                    previewUri = previewUri,
+                    matches = matches
+                )
+                return
+            }
+        }
+
+        _pendingDuplicatePrompt.value = null
         viewModelScope.launch {
             _scanState.value = ScanUiState.Saving(previewUri)
-            val result = if (editingExpenseId == null) {
-                repository.addExpense(currentUserId, draft).map { Unit }
+
+            val previousAttachmentUri = editingExpenseId?.let { id ->
+                currentExpenses.firstOrNull { it.id == id }?.attachmentUri
+            }
+            val requestedUri = draft.attachmentUri?.takeIf { it.isNotBlank() }
+                ?: previewUri?.toString()?.takeIf { it.isNotBlank() }
+            val persisted = if (requestedUri != null) {
+                attachmentStorage.persistAttachment(requestedUri, draft.attachmentMimeType)
             } else {
-                repository.updateExpense(currentUserId, editingExpenseId, draft)
+                null
+            }
+            val draftToSave = draft.copy(
+                attachmentUri = persisted?.uriString ?: requestedUri,
+                attachmentMimeType = persisted?.mimeType ?: draft.attachmentMimeType
+            )
+
+            val result = if (editingExpenseId == null) {
+                repository.addExpense(currentUserId, draftToSave).map { Unit }
+            } else {
+                repository.updateExpense(currentUserId, editingExpenseId, draftToSave)
             }
             result.fold(
                 onSuccess = {
+                    if (!previousAttachmentUri.isNullOrBlank() && previousAttachmentUri != draftToSave.attachmentUri) {
+                        attachmentStorage.deleteManagedAttachment(previousAttachmentUri)
+                    }
                     _scanState.value = ScanUiState.Idle
                     val msg = if (editingExpenseId == null) {
                         "Gasto guardado"
@@ -585,11 +741,31 @@ class ExpensesViewModel(
         }
     }
 
+    fun confirmSaveDespiteDuplicate() {
+        val pending = _pendingDuplicatePrompt.value ?: return
+        _pendingDuplicatePrompt.value = null
+        saveExpense(
+            draft = pending.draft,
+            editingExpenseId = pending.editingExpenseId,
+            previewUri = pending.previewUri,
+            bypassDuplicateCheck = true
+        )
+    }
+
+    fun dismissDuplicatePrompt() {
+        _pendingDuplicatePrompt.value = null
+    }
+
     fun deleteExpense(expenseId: String) {
         viewModelScope.launch {
+            val currentExpenses = (expensesStream.value as? ExpensesUiState.Success)?.expenses.orEmpty()
+            val attachmentToDelete = currentExpenses.firstOrNull { it.id == expenseId }?.attachmentUri
             val result = repository.deleteExpense(currentUserId, expenseId)
             result.fold(
                 onSuccess = {
+                    if (!attachmentToDelete.isNullOrBlank()) {
+                        attachmentStorage.deleteManagedAttachment(attachmentToDelete)
+                    }
                     if (_selectedExpense.value?.id == expenseId) {
                         _selectedExpense.value = null
                     }

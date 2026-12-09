@@ -85,6 +85,7 @@ import com.example.data.local.LocalExpenseRepository
 import com.example.data.local.TicketFlowDatabase
 import com.example.data.model.ExportFormat
 import com.example.data.preferences.SharedPreferencesUserPreferencesStore
+import com.example.data.repository.AndroidReceiptAttachmentStorage
 import com.example.data.repository.ExpenseRepository
 import com.example.data.repository.ReceiptAiRepository
 import com.example.ui.components.ExpenseDetailContent
@@ -213,7 +214,8 @@ private fun AuthenticatedShell(
                     preferenceScopeKey = SharedPreferencesUserPreferencesStore.scopeKey(
                         userId = session.userId,
                         isLocalTest = session.isLocalTest
-                    )
+                    ),
+                    attachmentStorage = AndroidReceiptAttachmentStorage(app)
                 )
             }
         }
@@ -222,6 +224,7 @@ private fun AuthenticatedShell(
     val viewData by viewModel.viewData.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val selectedExpense by viewModel.selectedExpense.collectAsStateWithLifecycle()
+    val pendingDuplicatePrompt by viewModel.pendingDuplicatePrompt.collectAsStateWithLifecycle()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
@@ -496,7 +499,9 @@ private fun AuthenticatedShell(
                                 onExpenseClick = viewModel::selectExpense,
                                 onScanClick = viewModel::openScanPicker,
                                 onViewAllExpenses = { currentTab = AppTab.EXPENSES },
-                                onUpdateSpendingLimit = viewModel::setMonthlySpendingLimit
+                                onUpdateSpendingLimit = viewModel::setMonthlySpendingLimit,
+                                onQuickRegisterRecurring = viewModel::quickRegisterRecurringReminder,
+                                onEditRecurring = viewModel::openRecurringReminderInForm
                             )
 
                             AppTab.EXPENSES -> ExpensesScreen(
@@ -582,10 +587,15 @@ private fun AuthenticatedShell(
     ScanAndReviewSheet(
         scanState = scanState,
         favoriteCurrencies = userPreferences.favoriteCurrencies,
+        duplicatePrompt = pendingDuplicatePrompt,
         onDismiss = viewModel::dismissScanSheet,
         onImageSelected = { uri -> viewModel.analyzeReceiptImage(context, uri) },
         onStartManual = viewModel::startManualDraft,
-        onSaveDraft = viewModel::saveExpense
+        onSaveDraft = { draft, editingId, previewUri ->
+            viewModel.saveExpense(draft, editingId, previewUri)
+        },
+        onConfirmDuplicateSave = viewModel::confirmSaveDespiteDuplicate,
+        onDismissDuplicatePrompt = viewModel::dismissDuplicatePrompt
     )
 
     if (showSignOutDialog) {

@@ -99,6 +99,10 @@ class FakeExpenseStore : ExpenseStore {
             notes = normalized.notes,
             lineItemsSummary = normalized.lineItemsSummary,
             source = normalized.source.name,
+            recurring = normalized.recurring,
+            dueDayOfMonth = normalized.dueDayOfMonth,
+            attachmentUri = normalized.attachmentUri,
+            attachmentMimeType = normalized.attachmentMimeType,
             syncStatus = SyncStatus.SYNCED.name
         )
         itemsFlow.value = itemsFlow.value + expense
@@ -126,7 +130,11 @@ class FakeExpenseStore : ExpenseStore {
                     projectTag = normalized.projectTag,
                     deductible = normalized.deductible,
                     notes = normalized.notes,
-                    lineItemsSummary = normalized.lineItemsSummary
+                    lineItemsSummary = normalized.lineItemsSummary,
+                    recurring = normalized.recurring,
+                    dueDayOfMonth = normalized.dueDayOfMonth,
+                    attachmentUri = normalized.attachmentUri,
+                    attachmentMimeType = normalized.attachmentMimeType
                 )
             } else {
                 existing

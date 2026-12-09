@@ -119,10 +119,14 @@ class LocalExpenseDaoAndMigrationTest {
         )
         helper.writableDatabase.close()
 
-        // Re-open with Room + registered migrations 1->2->3
+        // Re-open with Room + registered migrations 1->2->3->4
         val migratedDb = Room.databaseBuilder(context, TicketFlowDatabase::class.java, dbName)
             .allowMainThreadQueries()
-            .addMigrations(TicketFlowDatabase.MIGRATION_1_2, TicketFlowDatabase.MIGRATION_2_3)
+            .addMigrations(
+                TicketFlowDatabase.MIGRATION_1_2,
+                TicketFlowDatabase.MIGRATION_2_3,
+                TicketFlowDatabase.MIGRATION_3_4
+            )
             .build()
 
         val migrated = migratedDb.localExpenseDao().let { migratedDao ->
@@ -131,8 +135,11 @@ class LocalExpenseDaoAndMigrationTest {
         assertEquals(1, migrated.size)
         assertEquals("Ferreteria V1", migrated.first().merchantName)
         assertEquals(SyncStatus.SYNCED.name, migrated.first().syncStatus)
+        assertEquals(false, migrated.first().recurring)
+        assertEquals(null, migrated.first().dueDayOfMonth)
+        assertEquals(null, migrated.first().attachmentUri)
 
-        // Verify receipts table exists in v3
+        // Verify receipts table exists in v4
         val cursor = migratedDb.openHelper.readableDatabase.query(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='receipts'"
         )
@@ -140,5 +147,22 @@ class LocalExpenseDaoAndMigrationTest {
         cursor.close()
         migratedDb.close()
         context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun `UT-54 Room v4 persists recurring schedule and attachment metadata`() = runTest {
+        val recurringEntity = entity("rec_1", "user_a").copy(
+            recurring = true,
+            dueDayOfMonth = 10,
+            attachmentUri = "file:///data/user/0/com.example/files/receipts/ute.pdf",
+            attachmentMimeType = "application/pdf"
+        )
+        dao.upsertExpense(recurringEntity)
+
+        val loaded = dao.observeVisibleExpenses("user_a").first().single().toDomainModel()
+        assertTrue(loaded.recurring)
+        assertEquals(10, loaded.dueDayOfMonth)
+        assertEquals("file:///data/user/0/com.example/files/receipts/ute.pdf", loaded.attachmentUri)
+        assertEquals("application/pdf", loaded.attachmentMimeType)
     }
 }

@@ -3,4 +3,7 @@
     <cache-path
         name="ticketflow_cache"
         path="." />
+    <files-path
+        name="ticketflow_saved_receipts"
+        path="receipts/" />
 </paths>

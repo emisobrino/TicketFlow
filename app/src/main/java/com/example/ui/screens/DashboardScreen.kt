@@ -27,12 +27,15 @@ import com.example.R
 import com.example.data.model.CurrencyCatalog
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.RecurringBillReminder
 import com.example.ui.components.CategoryBreakdownCard
 import com.example.ui.components.CategoryDonutChartCard
 import com.example.ui.components.EmptyExpensesState
 import com.example.ui.components.ExpenseListItemCard
 import com.example.ui.components.HeroSummaryCard
 import com.example.ui.components.MonthlySpendingLimitCard
+import com.example.ui.components.MonthlyTrendsAndComparisonCard
+import com.example.ui.components.RecurringRemindersCard
 import com.example.ui.components.formatMonthLabel
 import com.example.ui.viewmodel.DashboardViewData
 import com.example.ui.viewmodel.ExpenseFilters
@@ -49,7 +52,9 @@ fun DashboardScreen(
     onScanClick: () -> Unit,
     onViewAllExpenses: () -> Unit,
     modifier: Modifier = Modifier,
-    onUpdateSpendingLimit: (Double) -> Unit = {}
+    onUpdateSpendingLimit: (Double) -> Unit = {},
+    onQuickRegisterRecurring: (RecurringBillReminder) -> Unit = {},
+    onEditRecurring: (RecurringBillReminder) -> Unit = {}
 ) {
     when (val state = data.uiState) {
         ExpensesUiState.Loading -> {
@@ -154,6 +159,16 @@ fun DashboardScreen(
                     )
                 }
 
+                if (data.recurringReminders.isNotEmpty()) {
+                    item {
+                        RecurringRemindersCard(
+                            reminders = data.recurringReminders,
+                            onQuickRegister = onQuickRegisterRecurring,
+                            onEditAndRegister = onEditRecurring
+                        )
+                    }
+                }
+
                 if (data.availableMonths.isNotEmpty() || data.currentMonthSummary.receiptCount > 0) {
                     item {
                         CategoryDonutChartCard(
@@ -162,6 +177,14 @@ fun DashboardScreen(
                             selectedCategory = data.filters.selectedCategory,
                             selectedCategories = data.filters.selectedCategories,
                             onCategoryClick = onToggleCategory
+                        )
+                    }
+                }
+
+                if (data.currencyTrends.isNotEmpty()) {
+                    item {
+                        MonthlyTrendsAndComparisonCard(
+                            currencyTrends = data.currencyTrends
                         )
                     }
                 }

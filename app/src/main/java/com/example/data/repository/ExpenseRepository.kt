@@ -162,7 +162,11 @@ class ExpenseRepository(
                 createdAtMillis = now,
                 updatedAtMillis = now,
                 syncStatus = SyncStatus.PENDING_CREATE.name,
-                lastSyncError = null
+                lastSyncError = null,
+                recurring = normalized.recurring,
+                dueDayOfMonth = normalized.dueDayOfMonth,
+                attachmentUri = normalized.attachmentUri,
+                attachmentMimeType = normalized.attachmentMimeType
             )
             dao.upsertExpense(stagedEntity)
 
@@ -211,7 +215,11 @@ class ExpenseRepository(
                 createdAtMillis = existing?.createdAtMillis ?: now,
                 updatedAtMillis = now,
                 syncStatus = nextStatus,
-                lastSyncError = null
+                lastSyncError = null,
+                recurring = normalized.recurring,
+                dueDayOfMonth = normalized.dueDayOfMonth,
+                attachmentUri = normalized.attachmentUri,
+                attachmentMimeType = normalized.attachmentMimeType
             )
             dao.upsertExpense(stagedUpdate)
 
@@ -327,7 +335,11 @@ class ExpenseRepository(
                         createdAtMillis = remote.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
                         updatedAtMillis = remote.updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
                         syncStatus = SyncStatus.SYNCED.name,
-                        lastSyncError = null
+                        lastSyncError = null,
+                        recurring = remote.recurring,
+                        dueDayOfMonth = remote.dueDayOfMonth,
+                        attachmentUri = remote.attachmentUri ?: local?.attachmentUri,
+                        attachmentMimeType = remote.attachmentMimeType ?: local?.attachmentMimeType
                     )
                 }
             }
@@ -369,6 +381,10 @@ class ExpenseRepository(
                             "lineItemsSummary" to items,
                             "projectTag" to entity.projectTag?.takeIf { it.isNotBlank() },
                             "notes" to entity.notes?.takeIf { it.isNotBlank() },
+                            "recurring" to entity.recurring,
+                            "dueDayOfMonth" to entity.dueDayOfMonth?.takeIf { entity.recurring && it in 1..31 },
+                            "attachmentUri" to entity.attachmentUri?.takeIf { it.isNotBlank() }?.take(500),
+                            "attachmentMimeType" to entity.attachmentMimeType?.takeIf { it.isNotBlank() }?.take(100),
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         ).filterValues { it != null } as Map<String, Any>
@@ -397,6 +413,10 @@ class ExpenseRepository(
                             "lineItemsSummary" to items,
                             "projectTag" to (entity.projectTag?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
                             "notes" to (entity.notes?.takeIf { it.isNotBlank() } ?: FieldValue.delete()),
+                            "recurring" to entity.recurring,
+                            "dueDayOfMonth" to (entity.dueDayOfMonth?.takeIf { entity.recurring && it in 1..31 } ?: FieldValue.delete()),
+                            "attachmentUri" to (entity.attachmentUri?.takeIf { it.isNotBlank() }?.take(500) ?: FieldValue.delete()),
+                            "attachmentMimeType" to (entity.attachmentMimeType?.takeIf { it.isNotBlank() }?.take(100) ?: FieldValue.delete()),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                         docRef.update(updates).await()
