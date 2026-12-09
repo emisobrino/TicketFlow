@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -136,7 +137,10 @@ fun DashboardScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
-                                TextButton(onClick = onClearFilters) {
+                                TextButton(
+                                    onClick = onClearFilters,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
                                     Text("Limpiar")
                                 }
                             }
@@ -221,7 +225,10 @@ fun DashboardScreen(
                                 style = MaterialTheme.typography.titleLarge
                             )
                             if (data.filteredExpenses.size > 5) {
-                                TextButton(onClick = onViewAllExpenses) {
+                                TextButton(
+                                    onClick = onViewAllExpenses,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
                                     Text("Ver todos")
                                 }
                             }

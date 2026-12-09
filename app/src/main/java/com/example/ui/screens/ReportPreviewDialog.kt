@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -274,9 +275,16 @@ fun ReportPreviewDialog(
                         icon = {
                             Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
-                        modifier = Modifier.testTag("preview_mode_structured")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("preview_mode_structured")
                     ) {
-                        Text("Resumen y detalle")
+                        Text(
+                            text = "Resumen y detalle",
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     SegmentedButton(
                         selected = viewMode == PreviewViewMode.DOCUMENT,
@@ -289,9 +297,16 @@ fun ReportPreviewDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                         },
-                        modifier = Modifier.testTag("preview_mode_document")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("preview_mode_document")
                     ) {
-                        Text(if (format == ExportFormat.PDF) "Páginas PDF" else "Vista CSV")
+                        Text(
+                            text = if (format == ExportFormat.PDF) "Páginas PDF" else "Vista CSV",
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 

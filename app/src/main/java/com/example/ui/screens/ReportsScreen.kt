@@ -138,7 +138,10 @@ fun ReportsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         if (data.filters.activeFilterCount > 0) {
-                            TextButton(onClick = onClearFilters) {
+                            TextButton(
+                                onClick = onClearFilters,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Text("Limpiar")
                             }
                         }
@@ -229,9 +232,14 @@ fun ReportsScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
-                                    modifier = Modifier.testTag("report_format_${format.name}")
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("report_format_${format.name}")
                                 ) {
-                                    Text(format.label)
+                                    Text(
+                                        text = format.label,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         }

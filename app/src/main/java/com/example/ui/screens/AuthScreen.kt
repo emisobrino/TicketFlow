@@ -6,12 +6,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -232,13 +234,14 @@ fun AuthScreen(
                             },
                             enabled = !isLoading && !isCheckingAutoSignIn,
                             shape = MaterialTheme.shapes.medium,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp)
+                                .heightIn(min = 54.dp)
                                 .testTag("google_sign_in_button")
                         ) {
                             if (isLoading || isCheckingAutoSignIn) {
@@ -248,7 +251,10 @@ fun AuthScreen(
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text(stringResource(R.string.auth_signing_in))
+                                Text(
+                                    text = stringResource(R.string.auth_signing_in),
+                                    textAlign = TextAlign.Center
+                                )
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Login,
@@ -258,7 +264,8 @@ fun AuthScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = stringResource(R.string.auth_sign_in_google),
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -286,9 +293,10 @@ fun AuthScreen(
                                 onClick = onLocalTestLogin,
                                 enabled = !isLoading,
                                 shape = MaterialTheme.shapes.medium,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .heightIn(min = 50.dp)
                                     .testTag("local_test_login_button")
                             ) {
                                 Icon(
@@ -299,7 +307,8 @@ fun AuthScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = stringResource(R.string.auth_local_test_login),
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                             Text(

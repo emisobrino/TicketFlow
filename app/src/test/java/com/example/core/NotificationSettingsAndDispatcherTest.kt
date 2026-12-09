@@ -4,18 +4,26 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
@@ -325,5 +333,69 @@ class NotificationSettingsAndDispatcherTest {
         val readyData = viewModel.viewData.value.copy(uiState = ExpensesUiState.Success(emptyList()))
         viewModel.evaluateNotificationsIfReady(readyData, prefsStore.getPreferences("user_a").notificationSettings)
         assertEquals(1, dispatchedCount)
+    }
+
+    @Test
+    fun `UT-67 SettingsScreen renders all notification and reset buttons single-line and unclipped on 360dp compact width`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        composeRule.setContent {
+            TicketFlowTheme(darkTheme = true) {
+                Box(modifier = Modifier.width(360.dp)) {
+                    SettingsScreen(
+                        sessionLabel = "Prueba Local",
+                        isLocalTest = true,
+                        preferences = UserPreferences(),
+                        onSelectDefaultCurrency = {},
+                        onToggleFavoriteCurrency = {},
+                        onSelectExportFormat = {},
+                        onResetPreferences = {},
+                        onBack = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_notifications_card"))
+
+        val assertUnclippedButtonText = { buttonTag: String, expectedLabel: String ->
+            val buttonNode = composeRule.onNodeWithTag(buttonTag)
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode()
+
+            val textNode = composeRule.onNodeWithText(expectedLabel, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+            val layoutResults = mutableListOf<TextLayoutResult>()
+            textNode.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layoutResults)
+            val layout = layoutResults.firstOrNull()
+            assertTrue("Expected TextLayoutResult for '$expectedLabel'", layout != null)
+            assertEquals("Expected single line for '$expectedLabel'", 1, layout!!.lineCount)
+            assertFalse("Expected no vertical overflow for '$expectedLabel'", layout.didOverflowHeight)
+
+            val buttonBounds = buttonNode.boundsInRoot
+            val textBounds = textNode.boundsInRoot
+            assertTrue(
+                "Expected '$expectedLabel' left/right bounds ($textBounds) within button ($buttonBounds)",
+                textBounds.left >= buttonBounds.left && textBounds.right <= buttonBounds.right
+            )
+            assertTrue(
+                "Expected '$expectedLabel' top/bottom bounds ($textBounds) within button ($buttonBounds)",
+                textBounds.top >= buttonBounds.top && textBounds.bottom <= buttonBounds.bottom
+            )
+        }
+
+        assertUnclippedButtonText("settings_notifications_grant_button", "Conceder permiso")
+        assertUnclippedButtonText("settings_notifications_test_button", "Probar notificación")
+        assertUnclippedButtonText("settings_notifications_system_button", "Ajustes del sistema")
+
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_reset_button"))
+        assertUnclippedButtonText("settings_reset_button", "Restablecer preferencias")
     }
 }

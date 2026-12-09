@@ -39,15 +39,24 @@ import com.example.ui.viewmodel.ExpensesUiState
 import com.example.ui.viewmodel.MonthlySpendingLimitStatus
 import android.graphics.Paint
 import android.net.Uri
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import com.example.data.model.RecurringBillReminder
+import com.example.data.model.RecurringReminderStatus
 import com.example.data.repository.ExpenseDataSupport
+import com.example.ui.components.RecurringRemindersCard
 import com.example.ui.viewmodel.DeductibleFilter
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -897,5 +906,111 @@ class CurrencyAndExportRobolectricTest {
         composeRule.onNodeWithTag("expenses_search_date_picker_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("expenses_date_picker_confirm").assertIsDisplayed()
+    }
+
+    @Test
+    fun `UT-68 Compact 360dp phone width renders attachment, save, and recurring action buttons single-line and unclipped`() {
+        val sample = Expense(
+            id = "rec_360",
+            userId = "u1",
+            merchantName = "Antel Fibra Empresarial",
+            totalAmount = 1950.0,
+            taxAmount = 351.0,
+            subtotalAmount = 1599.0,
+            currency = "UYU",
+            category = ExpenseCategory.SERVICES.name,
+            receiptDate = "2026-10-12",
+            monthKey = "2026-10",
+            recurring = true,
+            dueDayOfMonth = 12
+        )
+        val reminder = RecurringBillReminder(
+            templateExpense = sample,
+            merchantName = sample.merchantName,
+            category = ExpenseCategory.SERVICES,
+            currency = "UYU",
+            estimatedAmount = 1950.0,
+            taxAmount = 351.0,
+            subtotalAmount = 1599.0,
+            dueDayOfMonth = 12,
+            effectiveDueDayThisMonth = 12,
+            dueDateIsoThisMonth = "2026-11-12",
+            daysUntilDue = 1,
+            status = RecurringReminderStatus.DUE_SOON
+        )
+        val draft = ExpenseDraftInput(
+            merchantName = "Tienda",
+            totalAmount = 500.0,
+            taxAmount = 90.0,
+            subtotalAmount = 410.0,
+            currency = "UYU",
+            category = ExpenseCategory.SERVICES,
+            receiptDate = "2026-11-28",
+            projectTag = "",
+            deductible = true,
+            notes = "",
+            lineItemsSummary = emptyList(),
+            source = ExpenseSource.MANUAL
+        )
+
+        composeRule.setContent {
+            TicketFlowTheme(darkTheme = true) {
+                Box(modifier = Modifier.width(360.dp).height(800.dp)) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        RecurringRemindersCard(
+                            reminders = listOf(reminder),
+                            onQuickRegister = {},
+                            onEditAndRegister = {}
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            ReceiptReviewForm(
+                                initialDraft = draft,
+                                previewUri = null,
+                                isEditing = false,
+                                isSaving = false,
+                                onSave = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val assertSingleLineUnclipped = { tag: String, label: String, needsScroll: Boolean ->
+            val finder = composeRule.onNodeWithTag(tag)
+            if (needsScroll) {
+                finder.performScrollTo()
+            }
+            val buttonNode = finder
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode()
+
+            val node = composeRule.onNodeWithText(label, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+            val results = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            val layout = results.first()
+            assertEquals("Expected single line for '$label'", 1, layout.lineCount)
+            assertFalse("Expected no vertical clipping for '$label'", layout.didOverflowHeight)
+
+            val buttonBounds = buttonNode.boundsInRoot
+            val textBounds = node.boundsInRoot
+            assertTrue(
+                "Expected '$label' horizontally inside button ($textBounds vs $buttonBounds)",
+                textBounds.left >= buttonBounds.left && textBounds.right <= buttonBounds.right
+            )
+            assertTrue(
+                "Expected '$label' vertically inside button ($textBounds vs $buttonBounds)",
+                textBounds.top >= buttonBounds.top && textBounds.bottom <= buttonBounds.bottom
+            )
+        }
+
+        assertSingleLineUnclipped("recurring_register_rec_360", "Registrar", false)
+        assertSingleLineUnclipped("form_attach_gallery_button", "Adjuntar foto", true)
+        assertSingleLineUnclipped("form_attach_pdf_button", "Adjuntar PDF", true)
+        assertSingleLineUnclipped("form_save_button", "Guardar gasto", true)
     }
 }

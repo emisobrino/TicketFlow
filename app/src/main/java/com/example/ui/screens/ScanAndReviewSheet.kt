@@ -23,15 +23,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -106,6 +109,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -333,24 +337,76 @@ fun ScanAndReviewSheet(
                                     .padding(14.dp)
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onStartManual,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Carga manual")
-                            }
-                            if (scanState.previewUri != null) {
-                                Button(
-                                    onClick = { onImageSelected(scanState.previewUri) },
-                                    modifier = Modifier.weight(1f)
+                        val errorFontScale = LocalDensity.current.fontScale
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val sideBySide = maxWidth >= 280.dp && errorFontScale <= 1.15f
+                            if (sideBySide) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.action_retry))
+                                    OutlinedButton(
+                                        onClick = onStartManual,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Text(
+                                            text = "Carga manual",
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                    if (scanState.previewUri != null) {
+                                        Button(
+                                            onClick = { onImageSelected(scanState.previewUri) },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.action_retry),
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onStartManual,
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Text(
+                                            text = "Carga manual",
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                    if (scanState.previewUri != null) {
+                                        Button(
+                                            onClick = { onImageSelected(scanState.previewUri) },
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.action_retry),
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -673,7 +729,10 @@ internal fun ReceiptReviewForm(
                                 attachmentUriString = null
                                 attachmentMimeType = null
                             },
-                            modifier = Modifier.testTag("form_remove_attachment_button")
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("form_remove_attachment_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
@@ -699,41 +758,105 @@ internal fun ReceiptReviewForm(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            attachPhotoLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("form_attach_gallery_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.attachment_attach_photo))
-                    }
-                    OutlinedButton(
-                        onClick = { attachPdfLauncher.launch(arrayOf("application/pdf")) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("form_attach_pdf_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PictureAsPdf,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.attachment_attach_pdf))
+                val attachFontScale = LocalDensity.current.fontScale
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val useSideBySide = maxWidth >= 280.dp && attachFontScale <= 1.15f
+                    if (useSideBySide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    attachPhotoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("form_attach_gallery_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.attachment_attach_photo),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { attachPdfLauncher.launch(arrayOf("application/pdf")) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("form_attach_pdf_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PictureAsPdf,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.attachment_attach_pdf),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    attachPhotoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("form_attach_gallery_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.attachment_attach_photo),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { attachPdfLauncher.launch(arrayOf("application/pdf")) },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("form_attach_pdf_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PictureAsPdf,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.attachment_attach_pdf),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1117,13 +1240,15 @@ internal fun ReceiptReviewForm(
                 }
             },
             enabled = !isSaving,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .heightIn(min = 52.dp)
                 .testTag("form_save_button")
         ) {
             Text(
-                text = if (isEditing) stringResource(R.string.action_update) else stringResource(R.string.action_save)
+                text = if (isEditing) stringResource(R.string.action_update) else stringResource(R.string.action_save),
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -1199,17 +1324,29 @@ private fun DuplicateReceiptAlertDialog(
         confirmButton = {
             Button(
                 onClick = onConfirmSave,
-                modifier = Modifier.testTag("duplicate_dialog_confirm_button")
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("duplicate_dialog_confirm_button")
             ) {
-                Text(stringResource(R.string.duplicate_dialog_save_anyway))
+                Text(
+                    text = stringResource(R.string.duplicate_dialog_save_anyway),
+                    textAlign = TextAlign.Center
+                )
             }
         },
         dismissButton = {
             TextButton(
                 onClick = onReview,
-                modifier = Modifier.testTag("duplicate_dialog_review_button")
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("duplicate_dialog_review_button")
             ) {
-                Text(stringResource(R.string.duplicate_dialog_review))
+                Text(
+                    text = stringResource(R.string.duplicate_dialog_review),
+                    textAlign = TextAlign.Center
+                )
             }
         }
     )

@@ -1,12 +1,15 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,8 +39,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseSource
@@ -96,7 +101,9 @@ fun ExpenseFiltersBottomSheet(
                 if (filters.activeFilterCount > 0) {
                     TextButton(
                         onClick = onClearAll,
-                        modifier = Modifier.testTag("clear_filters_sheet_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("clear_filters_sheet_button")
                     ) {
                         Text("Limpiar todo")
                     }
@@ -224,7 +231,10 @@ fun ExpenseFiltersBottomSheet(
                     title = "Categorías (puedes elegir varias)",
                     trailingAction = if (filters.selectedCategories.isNotEmpty()) {
                         {
-                            TextButton(onClick = onClearCategories) {
+                            TextButton(
+                                onClick = onClearCategories,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Text("Todas")
                             }
                         }
@@ -280,28 +290,81 @@ fun ExpenseFiltersBottomSheet(
                 }
             }
 
-            Row(
+            val fontScale = LocalDensity.current.fontScale
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(top = 12.dp)
             ) {
-                OutlinedButton(
-                    onClick = onClearAll,
-                    enabled = filters.activeFilterCount > 0,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Restablecer")
-                }
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("apply_filters_button")
-                ) {
-                    Text("Aplicar")
+                val useSideBySide = maxWidth >= 280.dp && fontScale <= 1.15f
+                if (useSideBySide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onClearAll,
+                            enabled = filters.activeFilterCount > 0,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Restablecer",
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Button(
+                            onClick = onDismiss,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("apply_filters_button")
+                        ) {
+                            Text(
+                                text = "Aplicar",
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onDismiss,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("apply_filters_button")
+                        ) {
+                            Text(
+                                text = "Aplicar",
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onClearAll,
+                            enabled = filters.activeFilterCount > 0,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Restablecer",
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
             }
         }
